@@ -28,7 +28,7 @@ def getClient():
         return TorClientSetting()
 
 
-@login_required
+# @login_required
 def settingsView(request):
     client = getClient()
     config = getConfig()
@@ -133,7 +133,7 @@ def StopTask():
         log.save()
 
 
-@login_required
+# @login_required
 def proceedCrossSeed(request):
     killAllBackgroupTasks()
 
@@ -148,7 +148,7 @@ def proceedCrossSeed(request):
     return redirect('cs_list')
 
 
-@login_required
+# @login_required
 def cancelTasks(request):
     StopTask()
     return JsonResponse({'stopped': True})
@@ -236,7 +236,7 @@ class CrossedTorrentTable(AjaxDatatableView):
             row['fixbtn'] = ''
 
 
-@login_required
+# @login_required
 def crossTorrentListView(request):
     livelog = ProcessLog.objects.all().last()
     return render(request, 'crseed/list.html', {'log_data': livelog})
@@ -300,25 +300,25 @@ class SearchHistoryTable(AjaxDatatableView):
         """
 
 
-@login_required
+# @login_required
 def searchHistoryListView(request):
     return render(request, 'crseed/history.html')
 
 
-@login_required
+# @login_required
 def clearHistory(request):
     SearchedHistory.objects.all().delete()
     ProcessLog.objects.all().delete()
     return render(request, 'crseed/history.html')
 
 
-@login_required
+# @login_required
 def clearCrossed(request):
     CrossTorrent.objects.all().delete()
     return redirect('cs_list')
 
 
-@login_required
+# @login_required
 def ajaxRefreshProcessLog(request):
     log = ProcessLog.objects.all().last()
     if not log:
@@ -334,7 +334,7 @@ def ajaxRefreshProcessLog(request):
     return HttpResponse(data, content_type="application/json")
 
 
-# @login_required
+# # @login_required
 # def ajaxRefreshProcessLog2(request):
 #     log = ProcessLog.objects.all().last()
 #     return render(request, 'crseed/logdiv.html', {
@@ -392,7 +392,7 @@ def ensureDir(file_path):
         os.makedirs(file_path)
 
 
-@login_required
+# @login_required
 def ajaxDeleteHistory(request, id):
     tor = get_object_or_404(SearchedHistory, pk=id)
     tor.delete()
@@ -405,7 +405,7 @@ def setFixed(tor, val):
     CrossTorrent.objects.filter(name=tor.name).update(fixed=val)
 
 
-@login_required
+# @login_required
 def ajaxFixSeedPath(request, id):
     tor = get_object_or_404(CrossTorrent, pk=id)
     ret = False

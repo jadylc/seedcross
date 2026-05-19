@@ -68,7 +68,7 @@ class TrDownloadClient(DownloadClientBase):
             name=trTor.name,
             size=trTor.total_size,
             tracker=self.abbrevTracker(trTor.fields['trackers'][0]['announce']),
-            added_date=trTor.date_added,
+            added_date=trTor.added_date,
             status=trTor.status,
             save_path=trTor.download_dir,
         )

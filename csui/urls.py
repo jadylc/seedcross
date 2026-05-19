@@ -22,7 +22,7 @@ from crseed import views as crview
 
 urlpatterns = [
     path('admin/', admin.site.urls),
-    path('', crview.settingsView, name='index'),
+    path('', crview.crossTorrentListView, name='index'),
 ]
 
 urlpatterns += [

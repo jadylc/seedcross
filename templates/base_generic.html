@@ -27,7 +27,6 @@
       </button>
 
       <div class="collapse navbar-collapse" id="navbarSupportedContent">
-        {% if user.is_authenticated %}
         <ul class="navbar-nav mr-auto">
           <li class="nav-item ">
             <a class="nav-link" href="{% url 'cs_setting' %}">Settings</a>
@@ -38,8 +37,9 @@
         </ul>
         <ul class="navbar-nav mr-sm-2">
           <li class="nav-item ">
-            <a class="nav-link " href="{% url 'cs_history' %}">Search History</a> 
+            <a class="nav-link " href="{% url 'cs_history' %}">Search History</a>
           </li>
+          {% if user.is_authenticated %}
           <li class="nav-item dropdown ">
             <a href="#" class="nav-link dropdown-toggle" data-toggle="dropdown" role="button" >
               {{ user.username }}<span class="caret"></span>
@@ -50,12 +50,8 @@
               <li><a class="dropdown-item" href="{% url 'logout' %}">Logout</a></li>
             </ul>
           </li>
+          {% endif %}
         </ul>
-        {% else %}
-        <ul class="navbar-nav mr-sm-2">
-          <li class="nav-item active"><a href="{% url 'login' %}" class="nav-link">Login</a></li>
-        </ul>
-        {% endif %}
       </div>
     </nav>
 

@@ -110,8 +110,9 @@ AUTH_PASSWORD_VALIDATORS = [
 
 LANGUAGE_CODE = 'en-us'
 
+import os
 # TIME_ZONE = 'UTC'
-TIME_ZONE = 'Asia/Chongqing'
+TIME_ZONE = os.environ.get('TZ', 'Asia/Chongqing')
 
 USE_I18N = True
 

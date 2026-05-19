@@ -71,7 +71,7 @@ def backgroundCrossSeedTask():
         log.finish()
         return
     
-    s = 'Starting at:' + timezone.now().strftime("%m/%d/%Y, %H:%M:%S")
+    s = 'Starting at:' + timezone.localtime(timezone.now()).strftime("%m/%d/%Y, %H:%M:%S")
     log.message(s)
     print(s)
 
