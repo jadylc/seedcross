@@ -1,5 +1,4 @@
-{% if log_data.live %}
-<div class="row my-3 justify-content-md-center">
+<div class="row my-3 justify-content-md-center" id="progressPanel" {% if not log_data.live %}style="display:none;"{% endif %}>
     <div class="col-9">
         <div class="row  mx-3 text-center">
             <div class="col-12 mb-2">
@@ -28,9 +27,3 @@
     </div>
 
 </div>
-
-{% else %}
-<div class="row justify-content-md-center">
-
-</div>
-{% endif %}

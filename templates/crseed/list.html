@@ -73,7 +73,7 @@ $(document).ready(function () {
     var table = $("#datatable").closest('table.dataTable');
     $('#datatable').on('rowCallback', function(event, table, row, data ) {
         // console.log(data);
-        if (data.fixed == 'Yes'){
+        if (data.fixed == '是' || data.fixed == 'Yes'){
             $('td', row).css('background-color', 'lightblue');
         }
         else if (data.name == data.crossed_with){
@@ -82,20 +82,45 @@ $(document).ready(function () {
         }
         // $(row).addClass(data.read ? 'read' : 'unread');
     })
+    window.seedcrossFixPath = function (el, baseUrl) {
+        var id = el.closest('tr').id.substr(4);
+        var $btn = $(el);
+        $btn.prop('disabled', true).text('处理中...');
+        $.ajax({
+            url: baseUrl + id,
+            dataType: 'json',
+            success: function (data) {
+                var msg = data.message || (data.Fixed ? '修复成功' : '修复未成功');
+                alert((data.Fixed ? '成功：' : '提示：') + msg);
+                $('#datatable').DataTable().ajax.reload(null, false);
+            },
+            error: function (xhr) {
+                alert('修复请求失败：' + (xhr.responseJSON && xhr.responseJSON.message ? xhr.responseJSON.message : ('HTTP ' + xhr.status)));
+            },
+            complete: function () {
+                $btn.prop('disabled', false).text('修复');
+            }
+        });
+        return false;
+    };
+
     var count = 0;
     (function worker() {
         $.ajax({
             url: '/crseed/processlog',
             success: function (data) {
-                // $('#list_contents').html(data);
-                $('#clientName').html( data[0].fields.client_name || '全部下载器')
-                $('#clientCount').html( data[0].fields.total_in_client + ' / ' + data[0].fields.progress)
-                $('#sessionCount').html( data[0].fields.flow_limit + ' / ' + data[0].fields.query_count)
-                $('#downloadCount').html( data[0].fields.download_count)
+                var fields = data[0].fields;
+                if (fields.live) {
+                    $('#progressPanel').show();
+                }
+                $('#clientName').html( fields.client_name || '全部下载器')
+                $('#clientCount').html( fields.total_in_client + ' / ' + fields.progress)
+                $('#sessionCount').html( fields.flow_limit + ' / ' + fields.query_count)
+                $('#downloadCount').html( fields.download_count)
 
-                if ($('#logMessage').length > 0) {
+                if (fields.log_message && $('#logMessage').length > 0) {
                     var logbox = $('#logMessage');
-                    logbox.append(data[0].fields.log_message)
+                    logbox.val(logbox.val() + fields.log_message);
                     logbox.scrollTop(logbox[0].scrollHeight);
                 }
                 count = (count + 1) % 3

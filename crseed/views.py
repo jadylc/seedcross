@@ -306,8 +306,8 @@ class CrossedTorrentTable(AjaxDatatableView):
     def customize_row(self, row, obj):
         if obj and obj.crossed_with and (obj.name != obj.crossed_with.name):
             row['fixbtn'] = """
-                        <a href="#" class="btn btn-outline-primary btn-sm"
-                        onclick="var id=this.closest('tr').id.substr(4); $.ajax({url: '/crseed/fix_path/'+ id}); $('#datatable').DataTable().ajax.reload(null, false); return false;">
+                        <a href="#" class="btn btn-outline-primary btn-sm fix-btn"
+                        onclick="return seedcrossFixPath(this, '/crseed/fix_path/');">
                         修复
                         </a>
             """
@@ -379,8 +379,8 @@ class SearchHistoryTable(AjaxDatatableView):
 
     def customize_row(self, row, obj):
         row['delbtn'] = """
-                    <a href="#" class="btn btn-outline-primary btn-sm"
-                    onclick="var id=this.closest('tr').id.substr(4); $.ajax({url: '/crseed/delete_history/'+ id}); $('#datatable').DataTable().ajax.reload(); return true;">
+                    <a href="#" class="btn btn-outline-primary btn-sm del-btn"
+                    onclick="var id=this.closest('tr').id.substr(4); $.ajax({url: '/crseed/delete_history/'+ id}); $('#datatable').DataTable().ajax.reload(); return false;">
                     删除
                     </a>
         """
@@ -434,20 +434,42 @@ def startCrossSeedRoutine():
 
 
 def symbolLink(fromLoc, toLoc):
-    if os.path.islink(fromLoc):
-        print('\033[31mSKIP symbolic link: [%s]\033[0m ' % fromLoc)
-        return False
-    if not os.path.exists(fromLoc):
-        print('\033[31mSource not exist: [%s]\033[0m ' % fromLoc)
-        return False
+    """Create a relative symlink from toLoc -> fromLoc (relative to toLoc's dir).
 
-    if not os.path.exists(toLoc):
-        print('ln -s', fromLoc, toLoc)
-        os.symlink(fromLoc, toLoc)
-        return True
-    else:
-        print('\033[32mTarget Exists: [%s]\033[0m ' % toLoc)
-        return False
+    Returns (success, message) so the UI can show what happened. Relative
+    symlinks work on filesystems that reject absolute symlink targets (e.g.
+    some overlay/FUSE mounts) and remain valid if the mount root is mapped.
+    """
+    if os.path.islink(fromLoc):
+        msg = '源路径本身是符号链接，跳过: ' + fromLoc
+        print('\033[31m' + msg + '\033[0m')
+        return False, msg
+    if not os.path.exists(fromLoc):
+        msg = '源路径不存在: ' + fromLoc
+        print('\033[31m' + msg + '\033[0m')
+        return False, msg
+    if os.path.exists(toLoc):
+        msg = '目标已存在: ' + toLoc
+        print('\033[32m' + msg + '\033[0m')
+        return False, msg
+
+    dest_dir = os.path.dirname(toLoc)
+    try:
+        os.makedirs(dest_dir, exist_ok=True)
+        rel_target = os.path.relpath(fromLoc, dest_dir)
+        print('ln -s', rel_target, toLoc)
+        os.symlink(rel_target, toLoc)
+        return True, '已创建软链接: ' + toLoc
+    except OSError as e:
+        # Fallback to absolute symlink if relative one is not supported
+        try:
+            print('ln -s', fromLoc, toLoc)
+            os.symlink(fromLoc, toLoc)
+            return True, '已创建软链接: ' + toLoc
+        except OSError as e2:
+            msg = '无法创建软链接（文件系统不支持或权限不足）: %s' % e2
+            print('\033[31m' + msg + '\033[0m')
+            return False, msg
 
 
 def isMediaFile(torName):
@@ -479,17 +501,18 @@ def setFixed(tor, val):
 def ajaxFixSeedPath(request, id):
     tor = get_object_or_404(CrossTorrent, pk=id)
     ret = False
+    message = ''
     if not tor.fixed:
-        ret = fixSeedPath(tor)
-        print(str(ret) + ' : ' + tor.name)
+        ret, message = fixSeedPath(tor)
+        print(str(ret) + ' : ' + tor.name + ' - ' + message)
         if ret:
             setFixed(tor, True)
     else:
-        print('already fixed, mark it unfixed. ')
+        message = '已标记为修复，取消修复标记（软链接不变）'
+        print(message)
         setFixed(tor, False)
 
-    # return redirect('cs_list')
-    return JsonResponse({'Fixed': ret})
+    return JsonResponse({'Fixed': ret, 'message': message, 'name': tor.name})
 
 
 def getFirstMediaFile(filePath):
@@ -521,12 +544,13 @@ def mapDockerPathToReal(inputPath):
 
 
 def fixSeedPath(tor):
-    if tor.name == tor.crossed_with.name:
-        return False
+    if not tor.crossed_with or tor.name == tor.crossed_with.name:
+        return False, '本地种子与辅种名称相同，无需修复'
 
     srcitem = mapDockerPathToReal(
-        os.path.join(tor.crossed_with.location, tor.crossed_with.name))
-    destitem = mapDockerPathToReal(os.path.join(tor.location, tor.name))
+        os.path.join(tor.crossed_with.location or '', tor.crossed_with.name))
+    destitem = mapDockerPathToReal(
+        os.path.join(tor.location or '', tor.name))
     print(srcitem, ' ==> ', destitem)
     # src: xxx.mkv  dest: xxyx.mkv
     if isMediaFile(tor.name) and isMediaFile(tor.crossed_with.name):
@@ -539,7 +563,10 @@ def fixSeedPath(tor):
             if os.path.isfile(srcfile):
                 return symbolLink(srcfile, destitem)
             else:
-                srcfile = os.path.join(srcitem, getFirstMediaFile(srcitem))
+                first = getFirstMediaFile(srcitem)
+                if not first:
+                    return False, '源目录中没有可链接的媒体文件: ' + srcitem
+                srcfile = os.path.join(srcitem, first)
                 return symbolLink(srcfile, destitem)
         # dest: xxyx/
         else:
@@ -549,4 +576,4 @@ def fixSeedPath(tor):
         ensureDir(destitem)
         return symbolLink(srcitem, os.path.join(destitem,
                                                 tor.crossed_with.name))
-    return False
+    return False, '无法识别的路径组合: %s ==> %s' % (srcitem, destitem)
