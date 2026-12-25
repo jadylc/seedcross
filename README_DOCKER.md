@@ -3,9 +3,11 @@
 
 ## Automated Image Build (GitHub Actions)
 
-`.github/workflows/docker-image.yml` builds a multi-arch (`linux/amd64`, `linux/arm64`) image with Buildx and pushes it to GitHub Container Registry automatically:
+`.github/workflows/docker-image.yml` builds a multi-arch (`linux/amd64`, `linux/arm64`) image with Buildx and pushes it automatically:
 
-- Push to `main` → `ghcr.io/jadylc/seedcross:latest`, `:main`, `:sha-<short>`
+- Always to `ghcr.io/jadylc/seedcross` (using the built-in `GITHUB_TOKEN`)
+- Also to Docker Hub `lc121a/seedcross` once `DOCKERHUB_USERNAME` and `DOCKERHUB_TOKEN` are added to **Settings → Secrets and variables → Actions**
+- Push to `main` → `:latest`, `:main`, `:sha-<short>`
 - Push tag `vX.Y.Z` → additionally `:X.Y.Z` and `:X.Y`
 - Pull request / manual `workflow_dispatch` → build only (no push)
 
@@ -14,14 +16,16 @@ Trigger manually via **Actions → Build and Push Docker Image → Run workflow*
 Pull the prebuilt image:
 
 ```sh
+docker pull lc121a/seedcross:latest       # Docker Hub (when secrets are configured)
 docker pull ghcr.io/jadylc/seedcross:latest
 ```
 
 ## Quick Start (Local Build)
 
 ```sh
-./docker-build.sh                 # build local image ghcr.io/jadylc/seedcross:latest
-PUSH=1 ./docker-build.sh v1.0.0   # build and push (docker login ghcr.io first)
+./docker-build.sh                 # build local image lc121a/seedcross:latest
+PUSH=1 ./docker-build.sh v1.0.0   # build and push (docker login first)
+IMAGE_REPO=ghcr.io/jadylc/seedcross ./docker-build.sh
 ```
 
 Legacy manual build/push to Docker Hub still works:
