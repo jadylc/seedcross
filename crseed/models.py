@@ -28,7 +28,6 @@ class DownloadClient(models.Model):
 
     class Meta:
         db_table = 'crseed_download_client'
-        ordering = ['id']
 
     def __str__(self):
         return self.name

@@ -97,5 +97,20 @@ class Migration(migrations.Migration):
             name='client_name',
             field=models.CharField(default='', max_length=128),
         ),
+        migrations.AlterField(
+            model_name='processparam',
+            name='fc_count',
+            field=models.IntegerField(default=100),
+        ),
+        migrations.AlterField(
+            model_name='processparam',
+            name='fc_interval',
+            field=models.IntegerField(default=10),
+        ),
+        migrations.AlterField(
+            model_name='processparam',
+            name='max_size_difference',
+            field=models.IntegerField(default=1024000),
+        ),
         migrations.RunPython(migrate_clients, reverse_clients),
     ]

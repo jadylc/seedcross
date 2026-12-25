@@ -23,7 +23,7 @@ def getConfig():
 
 
 def getClients():
-    return list(DownloadClient.objects.filter(enabled=True))
+    return list(DownloadClient.objects.filter(enabled=True).order_by('id'))
 
 
 def getClient():
@@ -38,7 +38,7 @@ def getClient():
 # @login_required
 def settingsView(request):
     config = getConfig()
-    clients = DownloadClient.objects.all()
+    clients = DownloadClient.objects.all().order_by('id')
     if request.method == "POST":
         form = ParamSettingForm(request.POST)
         if form.is_valid():
