@@ -1,3 +1,6 @@
+import os
+import stat
+
 from django.db import models
 from django.utils import timezone
 from .humanbytes import HumanBytes
@@ -99,6 +102,64 @@ class CrossTorrent(models.Model):
 
     def __str__(self):
         return self.name
+
+LINK_TYPES = [
+    ('symlink', '软链接'),
+    ('hardlink', '硬链接'),
+]
+
+
+class FixedLink(models.Model):
+    """Record of a link created by the Fix feature, for later management."""
+    link_id = models.BigAutoField(primary_key=True)
+    crossed_torrent = models.ForeignKey(
+        CrossTorrent,
+        null=True,
+        blank=True,
+        on_delete=models.SET_NULL,
+        related_name='fixed_links',
+    )
+    client = models.ForeignKey(
+        DownloadClient,
+        null=True,
+        blank=True,
+        on_delete=models.SET_NULL,
+        related_name='fixed_links',
+    )
+    link_type = models.CharField(max_length=16, choices=LINK_TYPES, default='hardlink')
+    source_path = models.CharField(max_length=1024)
+    link_path = models.CharField(max_length=1024, unique=True)
+    inode = models.CharField(max_length=64, default='', blank=True)
+    device = models.CharField(max_length=64, default='', blank=True)
+    created_date = models.DateTimeField(default=timezone.now)
+
+    class Meta:
+        db_table = 'crseed_fixed_link'
+        ordering = ['-created_date']
+
+    def __str__(self):
+        return self.link_path
+
+    def status(self):
+        """Return (code, label): ok / missing / changed / broken_symlink / orphan."""
+        try:
+            st = os.lstat(self.link_path)
+        except FileNotFoundError:
+            return 'missing', '链接不存在'
+        except OSError:
+            return 'missing', '无法访问链接'
+        if self.link_type == 'symlink':
+            if stat.S_ISLNK(st.st_mode):
+                if os.path.exists(self.link_path):
+                    return 'ok', '正常'
+                return 'broken_symlink', '断链'
+            return 'changed', '目标已不是软链接'
+        if self.inode and (str(st.st_ino) != self.inode or str(st.st_dev) != self.device):
+            return 'changed', '硬链接 inode 已变化'
+        if not os.path.exists(self.link_path):
+            return 'missing', '链接不存在'
+        return 'ok', '正常'
+
 
 class ProcessLog(models.Model):
     log_id = models.BigAutoField(primary_key=True)

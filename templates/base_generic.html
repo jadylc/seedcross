@@ -39,6 +39,9 @@
           <li class="nav-item ">
             <a class="nav-link " href="{% url 'cs_history' %}">搜索历史</a>
           </li>
+          <li class="nav-item ">
+            <a class="nav-link " href="{% url 'cs_links' %}">链接管理</a>
+          </li>
           {% if user.is_authenticated %}
           <li class="nav-item dropdown ">
             <a href="#" class="nav-link dropdown-toggle" data-toggle="dropdown" role="button" >

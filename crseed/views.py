@@ -6,12 +6,15 @@ from .tasks import checkTaskExists, killAllBackgroupTasks
 from django.contrib.auth.decorators import login_required
 from .forms import ParamSettingForm, DownloadClientForm
 from .models import (ProcessParam, DownloadClient, TorClientSetting,
-                     CrossTorrent, SearchedHistory, ProcessLog, TaskControl)
+                     CrossTorrent, SearchedHistory, ProcessLog, TaskControl,
+                     FixedLink)
 from ajax_datatable.views import AjaxDatatableView
 from django.core import serializers
 from django.contrib import messages
 import os
 import glob
+import errno
+import stat
 
 
 def getConfig():
@@ -433,22 +436,34 @@ def startCrossSeedRoutine():
     crtasks.startCrossSeedRoutine()
 
 
-def symbolLink(fromLoc, toLoc):
-    """Create a relative symlink from toLoc -> fromLoc (relative to toLoc's dir).
+def _errno_hint(e):
+    code = getattr(e, 'errno', None)
+    if code == errno.EOPNOTSUPP:
+        return '挂载文件系统不支持此操作（常见于 SMB/CIFS 挂载，errno 95）'
+    if code in (errno.EACCES, errno.EPERM):
+        return '权限不足（请检查容器/LXC 的 uid/gid 与目录权限）'
+    if code == errno.EXDEV:
+        return '源与目标不在同一文件系统，无法创建硬链接'
+    if code == errno.EEXIST:
+        return '目标已存在'
+    return str(e)
 
-    Returns (success, message) so the UI can show what happened. Relative
-    symlinks work on filesystems that reject absolute symlink targets (e.g.
-    some overlay/FUSE mounts) and remain valid if the mount root is mapped.
+
+def createTorrentLink(fromLoc, toLoc, tor=None, client=None):
+    """Create a symlink (preferred) or hardlink (fallback), never copy.
+
+    Records the created link in FixedLink so it can be managed/cleaned later.
+    Returns (success, message).
     """
     if os.path.islink(fromLoc):
         msg = '源路径本身是符号链接，跳过: ' + fromLoc
         print('\033[31m' + msg + '\033[0m')
         return False, msg
-    if not os.path.exists(fromLoc):
-        msg = '源路径不存在: ' + fromLoc
+    if not os.path.isfile(fromLoc):
+        msg = '源文件不存在或不是普通文件: ' + fromLoc
         print('\033[31m' + msg + '\033[0m')
         return False, msg
-    if os.path.exists(toLoc):
+    if os.path.lexists(toLoc):
         msg = '目标已存在: ' + toLoc
         print('\033[32m' + msg + '\033[0m')
         return False, msg
@@ -456,20 +471,61 @@ def symbolLink(fromLoc, toLoc):
     dest_dir = os.path.dirname(toLoc)
     try:
         os.makedirs(dest_dir, exist_ok=True)
-        rel_target = os.path.relpath(fromLoc, dest_dir)
+    except OSError as e:
+        msg = '无法创建目标目录 %s: %s' % (dest_dir, _errno_hint(e))
+        print('\033[31m' + msg + '\033[0m')
+        return False, msg
+
+    errors = []
+    # 1. Relative symlink (works on most native and FUSE filesystems)
+    rel_target = os.path.relpath(fromLoc, dest_dir)
+    try:
         print('ln -s', rel_target, toLoc)
         os.symlink(rel_target, toLoc)
-        return True, '已创建软链接: ' + toLoc
+        return _record_link('symlink', fromLoc, toLoc, tor, client,
+                            '已创建软链接: ' + toLoc)
     except OSError as e:
-        # Fallback to absolute symlink if relative one is not supported
-        try:
-            print('ln -s', fromLoc, toLoc)
-            os.symlink(fromLoc, toLoc)
-            return True, '已创建软链接: ' + toLoc
-        except OSError as e2:
-            msg = '无法创建软链接（文件系统不支持或权限不足）: %s' % e2
-            print('\033[31m' + msg + '\033[0m')
-            return False, msg
+        errors.append('软链(相对): ' + _errno_hint(e))
+
+    # 2. Absolute symlink
+    try:
+        print('ln -s', fromLoc, toLoc)
+        os.symlink(fromLoc, toLoc)
+        return _record_link('symlink', fromLoc, toLoc, tor, client,
+                            '已创建软链接: ' + toLoc)
+    except OSError as e:
+        errors.append('软链(绝对): ' + _errno_hint(e))
+
+    # 3. Hardlink fallback (no extra disk space; works on SMB/CIFS mounts)
+    try:
+        print('ln', fromLoc, toLoc)
+        os.link(fromLoc, toLoc)
+        st = os.lstat(toLoc)
+        return _record_link('hardlink', fromLoc, toLoc, tor, client,
+                            '已创建硬链接: ' + toLoc, str(st.st_ino), str(st.st_dev))
+    except OSError as e:
+        errors.append('硬链: ' + _errno_hint(e))
+
+    msg = '无法创建链接（不会复制文件）: ' + '; '.join(errors)
+    print('\033[31m' + msg + '\033[0m')
+    return False, msg
+
+
+def _record_link(link_type, source_path, link_path, tor, client,
+                 message, inode='', device=''):
+    try:
+        FixedLink.objects.create(
+            crossed_torrent=tor,
+            client=client,
+            link_type=link_type,
+            source_path=source_path,
+            link_path=link_path,
+            inode=inode,
+            device=device,
+        )
+    except Exception as e:
+        print('\033[31m记录链接失败: %s\033[0m' % e)
+    return True, message
 
 
 def isMediaFile(torName):
@@ -508,11 +564,116 @@ def ajaxFixSeedPath(request, id):
         if ret:
             setFixed(tor, True)
     else:
-        message = '已标记为修复，取消修复标记（软链接不变）'
-        print(message)
+        # Unfix: remove only links that were created and tracked by SeedCross,
+        # then clear the flag. Never touch files that existed before.
+        removed = 0
+        for link in FixedLink.objects.filter(crossed_torrent=tor):
+            try:
+                if os.path.lexists(link.link_path):
+                    os.unlink(link.link_path)
+                    removed += 1
+                link.delete()
+            except OSError as e:
+                print('\033[31m取消修复时删除链接失败 %s: %s\033[0m' % (link.link_path, e))
         setFixed(tor, False)
+        message = '已取消修复标记，并清理 %d 个由 SeedCross 创建的链接' % removed
 
     return JsonResponse({'Fixed': ret, 'message': message, 'name': tor.name})
+
+
+def _safe_remove_link(link):
+    """Remove a tracked link only after verifying it is still a link we created.
+
+    Returns (ok, message). Never deletes a regular file to avoid data loss.
+    """
+    try:
+        st = os.lstat(link.link_path)
+    except FileNotFoundError:
+        link.delete()
+        return True, '记录已清理（链接已不存在）'
+    except OSError as e:
+        return False, '无法访问 %s: %s' % (link.link_path, e)
+
+    if link.link_type == 'symlink':
+        if not stat.S_ISLNK(st.st_mode):
+            return False, '目标已不是软链接，拒绝删除以保护数据: ' + link.link_path
+    else:
+        if stat.S_ISLNK(st.st_mode) or not stat.S_ISREG(st.st_mode):
+            return False, '目标已不是硬链接文件，拒绝删除以保护数据: ' + link.link_path
+        if link.inode and (str(st.st_ino) != link.inode or str(st.st_dev) != link.device):
+            return False, 'inode 已变化，拒绝删除以保护数据: ' + link.link_path
+        # Extra guard: a valid hardlink must have at least 2 links and share
+        # the inode with the recorded source.
+        if st.st_nlink < 2:
+            return False, '链接数不足（可能只剩原文件），拒绝删除: ' + link.link_path
+        try:
+            src_st = os.stat(link.source_path)
+            if (src_st.st_ino, src_st.st_dev) != (st.st_ino, st.st_dev):
+                return False, '与源文件 inode 不一致，拒绝删除: ' + link.link_path
+        except OSError:
+            pass
+    try:
+        os.unlink(link.link_path)
+    except OSError as e:
+        return False, '删除失败: %s' % _errno_hint(e)
+    link.delete()
+    return True, '已删除链接: ' + link.link_path
+
+
+def linksView(request):
+    """Link management page: list/delete/clean tracked links."""
+    if request.method == "POST":
+        action = request.POST.get('action')
+        if action == 'delete':
+            link = get_object_or_404(FixedLink, pk=request.POST.get('id'))
+            ok, msg = _safe_remove_link(link)
+            return JsonResponse({'ok': ok, 'message': msg})
+        elif action == 'clean':
+            removed, skipped, errors = 0, 0, []
+            for link in FixedLink.objects.all():
+                code, _ = link.status()
+                if code == 'ok':
+                    continue
+                if code == 'changed':
+                    # Target was replaced by a different file: drop only our
+                    # record, never touch the file (avoid data loss).
+                    link.delete()
+                    removed += 1
+                elif code in ('missing', 'broken_symlink'):
+                    ok, msg = _safe_remove_link(link)
+                    if ok:
+                        removed += 1
+                    else:
+                        skipped += 1
+                        errors.append(msg)
+                else:
+                    skipped += 1
+            return JsonResponse({
+                'ok': True, 'removed': removed, 'skipped': skipped,
+                'message': '已清理 %d 条无效链接记录，跳过 %d 条%s' % (
+                    removed, skipped, ('：' + '; '.join(errors[:3])) if errors else ''),
+            })
+        elif action == 'remove_all':
+            removed, skipped, errors = 0, 0, []
+            for link in FixedLink.objects.all():
+                ok, msg = _safe_remove_link(link)
+                if ok:
+                    removed += 1
+                else:
+                    skipped += 1
+                    errors.append(msg)
+            return JsonResponse({
+                'ok': True, 'removed': removed, 'skipped': skipped,
+                'message': '已删除 %d 个链接，跳过 %d 个%s' % (
+                    removed, skipped, ('：' + '; '.join(errors[:3])) if errors else ''),
+            })
+        return JsonResponse({'ok': False, 'message': '未知操作'}, status=400)
+
+    links = []
+    for link in FixedLink.objects.all():
+        code, label = link.status()
+        links.append({'obj': link, 'status_code': code, 'status_label': label})
+    return render(request, 'crseed/links.html', {'links': links})
 
 
 def getFirstMediaFile(filePath):
@@ -552,28 +713,29 @@ def fixSeedPath(tor):
     destitem = mapDockerPathToReal(
         os.path.join(tor.location or '', tor.name))
     print(srcitem, ' ==> ', destitem)
+    create = lambda s, d: createTorrentLink(s, d, tor=tor, client=tor.client)
     # src: xxx.mkv  dest: xxyx.mkv
     if isMediaFile(tor.name) and isMediaFile(tor.crossed_with.name):
-        return symbolLink(srcitem, destitem)
+        return create(srcitem, destitem)
     # src: xxx/
     if os.path.isdir(srcitem):
         # dest: xxxx.mkv
         if isMediaFile(tor.name):
             srcfile = os.path.join(srcitem, tor.name)
             if os.path.isfile(srcfile):
-                return symbolLink(srcfile, destitem)
+                return create(srcfile, destitem)
             else:
                 first = getFirstMediaFile(srcitem)
                 if not first:
                     return False, '源目录中没有可链接的媒体文件: ' + srcitem
                 srcfile = os.path.join(srcitem, first)
-                return symbolLink(srcfile, destitem)
+                return create(srcfile, destitem)
         # dest: xxyx/
         else:
-            return symbolLink(srcitem, destitem)
+            return False, '目录到目录暂不支持，请确认种子文件结构'
     # src: xxx.mkv  dest: xxx/
     if isMediaFile(srcitem):
         ensureDir(destitem)
-        return symbolLink(srcitem, os.path.join(destitem,
-                                                tor.crossed_with.name))
+        return create(srcitem, os.path.join(destitem,
+                                            tor.crossed_with.name))
     return False, '无法识别的路径组合: %s ==> %s' % (srcitem, destitem)

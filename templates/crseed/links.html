@@ -1,0 +1,92 @@
+{% extends "base_generic.html" %}
+{% block title %}链接管理 - SeedCross{% endblock %}
+{% block content %}
+<div class="row mx-3">
+    <span class="ml-3 mt-4 mr-auto"><h4>链接管理</h4></span>
+    <div class="mr-3 my-3">
+        <button type="button" class="btn btn-warning" id="cleanBtn">清理无效链接</button>
+        <button type="button" class="btn btn-danger" id="removeAllBtn">删除全部链接</button>
+    </div>
+</div>
+
+<div class="row mx-3">
+    <div class="alert alert-info">
+        仅管理由 SeedCross「修复」功能创建的软链/硬链，不会复制文件、不会删除普通媒体文件。取消修复时也会自动清理对应的链接记录。
+    </div>
+    <div id="linkMsg" class="w-100"></div>
+    <div class="table-responsive my-3">
+        <table class="table table-sm table-striped cell-border">
+            <thead>
+                <tr>
+                    <th>创建时间</th>
+                    <th>类型</th>
+                    <th>状态</th>
+                    <th>源路径</th>
+                    <th>链接路径</th>
+                    <th>操作</th>
+                </tr>
+            </thead>
+            <tbody>
+            {% for item in links %}
+                <tr>
+                    <td>{{ item.obj.created_date }}</td>
+                    <td>{{ item.obj.get_link_type_display }}</td>
+                    <td>
+                        {% if item.status_code == 'ok' %}
+                            <span class="badge badge-success">{{ item.status_label }}</span>
+                        {% else %}
+                            <span class="badge badge-danger">{{ item.status_label }}</span>
+                        {% endif %}
+                    </td>
+                    <td style="word-break:break-all">{{ item.obj.source_path }}</td>
+                    <td style="word-break:break-all">{{ item.obj.link_path }}</td>
+                    <td>
+                        <button type="button" class="btn btn-sm btn-outline-danger del-link"
+                                data-id="{{ item.obj.link_id }}">删除链接</button>
+                    </td>
+                </tr>
+            {% empty %}
+                <tr><td colspan="6" class="text-muted">暂无由 SeedCross 创建的链接</td></tr>
+            {% endfor %}
+            </tbody>
+        </table>
+    </div>
+</div>
+{% endblock %}
+
+{% block script %}
+<script>
+function showMsg(msg, ok) {
+    $('#linkMsg').html('<div class="alert ' + (ok ? 'alert-success' : 'alert-danger') + '">' + msg + '</div>');
+}
+function postAction(data) {
+    $.ajax({
+        url: "{% url 'cs_links' %}",
+        method: 'POST',
+        data: data,
+        success: function (res) {
+            showMsg(res.message, res.ok);
+            location.reload();
+        },
+        error: function (xhr) {
+            showMsg('请求失败: HTTP ' + xhr.status, false);
+        }
+    });
+}
+$(function () {
+    $('.del-link').on('click', function () {
+        var id = $(this).data('id');
+        if (!confirm('确定删除这个链接？源文件不会被删除。')) return;
+        postAction({action: 'delete', id: id});
+    });
+    $('#cleanBtn').on('click', function () {
+        if (!confirm('清理所有无效/断链/变化的链接记录？')) return;
+        postAction({action: 'clean'});
+    });
+    $('#removeAllBtn').on('click', function () {
+        if (!confirm('确定删除全部由 SeedCross 创建的链接？源文件不会被删除。')) return;
+        postAction({action: 'remove_all'});
+    });
+});
+</script>
+{% endblock %}
