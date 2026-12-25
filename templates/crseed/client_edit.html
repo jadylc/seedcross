@@ -1,0 +1,16 @@
+{% extends "base_generic.html" %}
+{% load crispy_forms_tags %}
+{% block content %}
+<div class="row mx-3">
+    <span class="ml-3 mt-4 mr-auto"><h4>{% if client %}Edit Download Client{% else %}Add Download Client{% endif %}</h4></span>
+</div>
+<div class="row my-3 justify-content-center">
+    <div class="col-sm-8">
+        <form method="post">
+            {% csrf_token %}
+            {% crispy form %}
+            <a class="btn btn-outline-secondary" href="{% url 'cs_setting' %}">Cancel</a>
+        </form>
+    </div>
+</div>
+{% endblock %}

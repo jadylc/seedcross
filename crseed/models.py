@@ -1,4 +1,5 @@
 from django.db import models
+from django.utils import timezone
 from .humanbytes import HumanBytes
 
 CLIENT_TYPES = [
@@ -13,8 +14,38 @@ INDEXER_TYPES = [
 ]
 
 
+class DownloadClient(models.Model):
+    """A configured download client (qBittorrent / Transmission / Deluge)."""
+    name = models.CharField(max_length=128, unique=True)
+    clienttype = models.CharField(
+        max_length=2, choices=CLIENT_TYPES, default='qb')
+    host = models.CharField(max_length=128)
+    port = models.IntegerField(default=8091)
+    username = models.CharField(max_length=64, blank=True, default='')
+    password = models.CharField(max_length=64, blank=True, default='')
+    enabled = models.BooleanField(default=True)
+    added_date = models.DateTimeField(default=timezone.now)
+
+    class Meta:
+        db_table = 'crseed_download_client'
+        ordering = ['id']
+
+    def __str__(self):
+        return self.name
+
+    def display_name(self):
+        return '{} ({})'.format(self.name, self.get_clienttype_display())
+
+
 class SearchedHistory(models.Model):
     torrent_id = models.BigAutoField(primary_key=True)
+    client = models.ForeignKey(
+        DownloadClient,
+        null=True,
+        blank=True,
+        on_delete=models.SET_NULL,
+        related_name='searched_history',
+    )
     hash = models.CharField(max_length=255)
     name = models.CharField(max_length=255)
     size = models.BigIntegerField(default=0)
@@ -39,6 +70,13 @@ class SearchedHistory(models.Model):
 
 class CrossTorrent(models.Model):
     torrent_id = models.BigAutoField(primary_key=True)
+    client = models.ForeignKey(
+        DownloadClient,
+        null=True,
+        blank=True,
+        on_delete=models.SET_NULL,
+        related_name='crossed_torrents',
+    )
     name = models.CharField(max_length=255)
     size = models.BigIntegerField(default=0)
     location = models.CharField(max_length=255, null=True)
@@ -59,7 +97,6 @@ class CrossTorrent(models.Model):
     def sizeStr(self):
         return HumanBytes.format(self.size)
 
-
     def __str__(self):
         return self.name
 
@@ -75,6 +112,7 @@ class ProcessLog(models.Model):
     download_count = models.IntegerField(default=0)
     log_message = models.TextField()
     error_abort = models.IntegerField(default=0)
+    client_name = models.CharField(max_length=128, default='')
 
 
 class TaskControl(models.Model):

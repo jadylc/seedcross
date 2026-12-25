@@ -4,12 +4,55 @@
 <div>
 
 <div class="row mx-3">
-    <span class="ml-3 mt-4 mr-auto" ><h4>Settings</h4></span>  
+    <span class="ml-3 mt-4 mr-auto" ><h4>Settings</h4></span>
 </div>
 
 <div class="row my-3 justify-content-center">
     <div class="col-sm-8 ">
-            {% crispy form %}
+
+        <div class="card mb-4">
+            <div class="card-header d-flex justify-content-between align-items-center">
+                <strong>Download Client Setting</strong>
+                <a href="{% url 'cs_client_add' %}" class="btn btn-sm btn-primary">Add Client</a>
+            </div>
+            <div class="card-body">
+                {% if clients %}
+                <table class="table table-sm table-striped mb-0">
+                    <thead>
+                        <tr>
+                            <th>Name</th>
+                            <th>Type</th>
+                            <th>Host</th>
+                            <th>Enabled</th>
+                            <th>Actions</th>
+                        </tr>
+                    </thead>
+                    <tbody>
+                    {% for c in clients %}
+                        <tr>
+                            <td>{{ c.name }}</td>
+                            <td>{{ c.get_clienttype_display }}</td>
+                            <td>{{ c.host }}:{{ c.port }}</td>
+                            <td>{% if c.enabled %}Yes{% else %}No{% endif %}</td>
+                            <td>
+                                <a href="{% url 'cs_client_edit' c.id %}" class="btn btn-sm btn-outline-primary">Edit</a>
+                                <form method="post" action="{% url 'cs_client_delete' c.id %}" style="display:inline;"
+                                      onsubmit="return confirm('Delete client {{ c.name }}? Search/Crossed history for this client will remain but be unlinked.');">
+                                    {% csrf_token %}
+                                    <button type="submit" class="btn btn-sm btn-outline-danger">Delete</button>
+                                </form>
+                            </td>
+                        </tr>
+                    {% endfor %}
+                    </tbody>
+                </table>
+                {% else %}
+                <p class="text-muted mb-0">No download clients configured. Add one to start cross-seeding.</p>
+                {% endif %}
+            </div>
+        </div>
+
+        {% crispy form %}
 
     </div>
 </div>
@@ -29,7 +72,7 @@
                 $("#CategoryIndexers").hide()
              }
         });
-        $("#check_id").trigger("change")         
+        $("#check_id").trigger("change")
     });
 </script>
 {% endblock %}

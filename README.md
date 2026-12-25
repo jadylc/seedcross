@@ -101,7 +101,9 @@ Login with `admin`:`admin`
 Start from `Settings` tab, fill the fields carefully:
 
 ### Download Client Setting: 
-Enter the `Type`, `Host`, `Port`, `Username`, `Password`, note the `Host` must be an IP address, not url.
+On the `Settings` page you can manage **multiple download clients** (qBittorrent / Transmission / Deluge) via `Add Client` / `Edit` / `Delete`. Each client has a `Name`, `Type`, `Host`, `Port`, `Username`, `Password`, and `Enabled` flag; note that the `Host` must be an IP address, not a url.
+
+A cross-seeding run iterates over all enabled clients in order. Search history and crossed-torrent records are tracked **per client**, so the same local torrent name on two different clients is searched independently. Flow control (`Count limit`, `Interval`) applies to each client separately. The active client name and its progress counters are shown in the progress panel.
 
 ### Jackett/Prowlarr Setting: 
 You should have a configured Jackett/Prowlarr server with indexers in place, the `Jackett/Prowlarr Url` formatted as `http://IP:PORT` and `Jackett/Prowlarr Api key`, 

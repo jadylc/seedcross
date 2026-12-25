@@ -99,8 +99,9 @@ chmod +x start.sh
 
 ## 设置参数
 * 首先进`Settings`页面，这里的每个参数都要小心填写：
-1. Download Client Setting: 
-  * 下载器的 `Type`, `Host`, `Port`, `Username`, `Password` , 注意 `Host` 都是IP地址，而不是带 `http://` 和端口的 url。
+1. Download Client Setting:
+  * `Settings` 页面支持配置**多个下载器**（qBittorrent / Transmission / Deluge），通过 `Add Client` / `Edit` / `Delete` 管理。每个下载器包含 `Name`、`Type`、`Host`、`Port`、`Username`、`Password` 和 `Enabled`，注意 `Host` 都是IP地址，而不是带 `http://` 和端口的 url。
+  * 一次辅种任务会依次遍历所有启用的下载器。搜索历史和辅种记录都按下载器区分，因此不同下载器里同名的种子会各自独立搜索；流控（Count limit / Interval）也按下载器分别计算。进度面板会显示当前正在处理的下载器名称及其进度。
 2. Jackett/Prowlarr Setting: 
   * `Jackett/Prowlarr Url` 填写 `http://<server ip>:<port>/`, 即前面有`http://` 后面到 端口号 为止, 打开你已经配置好的 Jackett 网页，拷贝右上角的key拷到 `Jackett/Prowlarr Api key`
   * Trackers / Indexers in Jackett: 留空就会搜索全部配置的tracker。如果你想只搜某几个tracker, 这里要填的就是在Jackett中 `torznab feed URL` 里面 `indexers/` 和 `/results` 中间那个单词，用,分隔。对于Prowlarr，这里要填的是数字，在Indexer info里可以找到。
@@ -133,8 +134,8 @@ chmod +x start.sh
 * 如果没有活动的cross任务，进度面板在页面刷新时会消失
 
 ## Search History
-* 查过的种子会被存在一个History表中，这些种子在下次查询时将会跳过，即使你已经开始在另一个下载器进行辅种查询.
-* 如果你又收了个新站，你可能会想重新进行搜索，点击菜单中的 `Clear Search History` 就会删除所有记录.
+* 查过的种子会被存在一个History表中（按下载器区分），这些种子在下次查询同一个下载器时将会跳过；新增下载器时其种子会独立搜索.
+* 如果你又收了个新站，你可能会想重新进行搜索，点击菜单中的 `Clear Search History` 就会删除所有下载器的记录.
 
 
 

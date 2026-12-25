@@ -447,12 +447,16 @@ def genSearchKeyword(basename, size, tracker, log, skip_CJK=True, parseTitle='')
     return local_release_data
 
 
-def isPreviouslySearched(torName):
-    return SearchedHistory.objects.filter(name=torName).exists()
+def isPreviouslySearched(torName, client=None):
+    qs = SearchedHistory.objects.filter(name=torName)
+    if client is not None:
+        qs = qs.filter(client=client)
+    return qs.exists()
 
 
-def saveSearchedTorrent(st):
+def saveSearchedTorrent(st, client=None):
     newSt = SearchedHistory()
+    newSt.client = client
     newSt.hash = st.torrent_hash
     newSt.name = st.name
     newSt.size = st.size
@@ -464,9 +468,9 @@ def saveSearchedTorrent(st):
     # newSt.status = status
 
 
-def saveCrossedTorrent(st, searchTor):
+def saveCrossedTorrent(st, searchTor, client=None):
     newCt = CrossTorrent()
-    newCt.hash = st.torrent_hash
+    newCt.client = client
     newCt.name = st.name
     newCt.size = st.size
     newCt.location = st.save_path
@@ -501,7 +505,7 @@ def checkTaskCanclled():
         return taskctrl.cancel_task
 
 
-def iterTorrents(dlclient, process_param, log):
+def iterTorrents(dlclient, process_param, log, client=None):
     FlowControlLimitCount = process_param.fc_count  # count limit per button press
     FlowControlInterval = process_param.fc_interval  # seconds between query
     log.status(flow_limit=FlowControlLimitCount)
@@ -521,10 +525,10 @@ def iterTorrents(dlclient, process_param, log):
         if checkTaskCanclled() or log.abort():
             return
 
-        if isPreviouslySearched(localTor.name):
+        if isPreviouslySearched(localTor.name, client):
             continue
 
-        dbSearchTor = saveSearchedTorrent(localTor)
+        dbSearchTor = saveSearchedTorrent(localTor, client)
         catutil = GuessCategoryUtils()
         cat, group = catutil.guessByName(localTor.name)
 
@@ -556,13 +560,13 @@ def iterTorrents(dlclient, process_param, log):
                 # logger.info(f'- Torrent added: {result.title}')
                 log.inc(download_count=1)
                 # log.message('Torrent Added: ' + result.title)
-                saveCrossedTorrent(st, dbSearchTor)
+                saveCrossedTorrent(st, dbSearchTor, client)
 
 
         time.sleep(FlowControlInterval)
 
 
-def test_download_result(dlclient, process_param, log):
+def test_download_result(dlclient, process_param, log, client=None):
     localTor = SeedingTorrent(
         torrent_hash='testhash123',
         name='Test Movie',

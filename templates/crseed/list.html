@@ -85,6 +85,7 @@ $(document).ready(function () {
             url: '/crseed/processlog',
             success: function (data) {
                 // $('#list_contents').html(data);
+                $('#clientName').html( data[0].fields.client_name || 'All clients')
                 $('#clientCount').html( data[0].fields.total_in_client + ' / ' + data[0].fields.progress)
                 $('#sessionCount').html( data[0].fields.flow_limit + ' / ' + data[0].fields.query_count)
                 $('#downloadCount').html( data[0].fields.download_count)

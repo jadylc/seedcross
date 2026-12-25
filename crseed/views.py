@@ -1,10 +1,12 @@
 from django.http import HttpResponse, JsonResponse
 from django.shortcuts import redirect, render, get_object_or_404
+from . import tasks as crtasks
 from .tasks import backgroundCrossSeedTask
 from .tasks import checkTaskExists, killAllBackgroupTasks
 from django.contrib.auth.decorators import login_required
-from .forms import ParamSettingForm
-from .models import ProcessParam, TorClientSetting, CrossTorrent, SearchedHistory, ProcessLog, TaskControl
+from .forms import ParamSettingForm, DownloadClientForm
+from .models import (ProcessParam, DownloadClient, TorClientSetting,
+                     CrossTorrent, SearchedHistory, ProcessLog, TaskControl)
 from ajax_datatable.views import AjaxDatatableView
 from django.core import serializers
 from django.contrib import messages
@@ -20,7 +22,12 @@ def getConfig():
         return ProcessParam()
 
 
+def getClients():
+    return list(DownloadClient.objects.filter(enabled=True))
+
+
 def getClient():
+    """Return the legacy single client setting (used for migration/settings bootstrap)."""
     c = TorClientSetting.objects.all().first()
     if c:
         return c
@@ -30,8 +37,8 @@ def getClient():
 
 # @login_required
 def settingsView(request):
-    client = getClient()
     config = getConfig()
+    clients = DownloadClient.objects.all()
     if request.method == "POST":
         form = ParamSettingForm(request.POST)
         if form.is_valid():
@@ -57,27 +64,28 @@ def settingsView(request):
             # config.max_size_difference = 10
             config.max_size_difference = form.cleaned_data['max_size_difference']
 
-            client.clienttype = form.cleaned_data['client_type']
-            client.host = form.cleaned_data['client_host']
-            client.port = form.cleaned_data['client_port']
-            client.username = form.cleaned_data['client_username']
-            client.password = form.cleaned_data['client_password']
             config.save()
-            client.save()
-            startCrossSeedRoutine()
+            # Keep legacy row in sync for backwards compatibility / env introspection.
+            legacy = TorClientSetting.objects.first()
+            first_client = clients.first()
+            if legacy and first_client:
+                legacy.clienttype = first_client.clienttype
+                legacy.host = first_client.host
+                legacy.port = first_client.port
+                legacy.username = first_client.username
+                legacy.password = first_client.password
+                legacy.process_param = config
+                legacy.save()
+            crtasks.startCrossSeedRoutine()
             return redirect('cs_list')
         else:
             messages.error(request, "Check error messages")
-            return render(request, 'crseed/settings.html', {'form': form})
-            # form = ParamSettingForm()
+            return render(request, 'crseed/settings.html', {
+                'form': form, 'clients': clients,
+            })
 
     form = ParamSettingForm(
         initial={
-            "client_type": client.clienttype,
-            "client_host": client.host,
-            "client_port": client.port,
-            "client_username": client.username,
-            "client_password": client.password,
             "jackett_prowlarr": config.jackett_prowlarr,
             "jackett_url": config.jackett_url,
             "jackett_api_key": config.jackett_api_key,
@@ -100,13 +108,75 @@ def settingsView(request):
         })
     return render(request, 'crseed/settings.html', {
         'form': form,
+        'clients': clients,
     })
 
 
+def clientAddView(request):
+    if request.method == "POST":
+        form = DownloadClientForm(request.POST)
+        if form.is_valid():
+            client = form.save()
+            # If this is the first client and no legacy setting exists yet,
+            # mirror it so older code paths keep working.
+            if not TorClientSetting.objects.exists():
+                syncLegacyClient(client)
+            crtasks.startCrossSeedRoutine()
+            return redirect('cs_setting')
+    else:
+        form = DownloadClientForm()
+    return render(request, 'crseed/client_edit.html', {
+        'form': form, 'client': None,
+    })
+
+
+def clientEditView(request, id):
+    client = get_object_or_404(DownloadClient, pk=id)
+    if request.method == "POST":
+        old_host, old_port = client.host, client.port
+        form = DownloadClientForm(request.POST, instance=client)
+        if form.is_valid():
+            client = form.save()
+            legacy = TorClientSetting.objects.first()
+            if legacy and legacy.host == old_host and int(legacy.port) == int(old_port):
+                syncLegacyClient(client)
+            crtasks.startCrossSeedRoutine()
+            return redirect('cs_setting')
+    else:
+        form = DownloadClientForm(instance=client)
+    return render(request, 'crseed/client_edit.html', {
+        'form': form, 'client': client,
+    })
+
+
+def clientDeleteView(request, id):
+    client = get_object_or_404(DownloadClient, pk=id)
+    if request.method == "POST":
+        legacy = TorClientSetting.objects.first()
+        if legacy and legacy.host == client.host and int(legacy.port) == int(client.port):
+            legacy.delete()
+        client.delete()
+        crtasks.startCrossSeedRoutine()
+    return redirect('cs_setting')
+
+
+def syncLegacyClient(client):
+    legacy = TorClientSetting.objects.first()
+    if not legacy:
+        legacy = TorClientSetting()
+    legacy.clienttype = client.clienttype
+    legacy.host = client.host
+    legacy.port = client.port
+    legacy.username = client.username
+    legacy.password = client.password
+    legacy.process_param = getConfig()
+    legacy.save()
+
+
 def validSettings():
-    client = getClient()
     config = getConfig()
-    return client.host and client.port and config.jackett_url.startswith(
+    has_client = DownloadClient.objects.filter(enabled=True).exists()
+    return has_client and config.jackett_url.startswith(
         'http') and config.jackett_api_key
 
 
@@ -168,6 +238,13 @@ class CrossedTorrentTable(AjaxDatatableView):
             'visible': True,
             'title': 'Added on',
             'searchable': False,
+        },
+        {
+            'name': 'client',
+            'foreign_field': 'client__name',
+            'title': 'Client',
+            'visible': True,
+            'searchable': True,
         },
         {
             'name': 'name',
@@ -258,6 +335,13 @@ class SearchHistoryTable(AjaxDatatableView):
             'searchable': False,
         },
         {
+            'name': 'client',
+            'foreign_field': 'client__name',
+            'title': 'Client',
+            'visible': True,
+            'searchable': True,
+        },
+        {
             'name': 'name',
             'visible': True,
             'title': 'Torrent Name',
@@ -326,7 +410,8 @@ def ajaxRefreshProcessLog(request):
     data = serializers.serialize(
         "json", [log],
         fields=('live', 'total_in_client', 'flow_limit', 'progress',
-                'query_count', 'match_count', 'download_count', 'log_message'))
+                'query_count', 'match_count', 'download_count',
+                'client_name', 'log_message'))
     # log.refresh_from_db()
     if len(log.log_message) > 0:
         log.log_message = ''
@@ -338,29 +423,12 @@ def ajaxRefreshProcessLog(request):
 # def ajaxRefreshProcessLog2(request):
 #     log = ProcessLog.objects.all().last()
 #     return render(request, 'crseed/logdiv.html', {
-#         'log_data': log,
+#         'log_data': livelog,
 #     })
 
 
 def startCrossSeedRoutine():
-    print('Clear old tasks and start...')
-    killAllBackgroupTasks()
-
-    if not validSettings():
-        print('config not ready...')
-        return
-
-    loadtask = getConfig()
-    if loadtask.cyclic_reload:
-        if loadtask.reload_interval_min > 1:
-            StartTask()
-            vname = "proceed_cross_seed"
-            interval = loadtask.reload_interval_min * 60
-            backgroundCrossSeedTask(repeat=interval, verbose_name=vname)
-        else:
-            print('interval should > 1')
-
-    return
+    crtasks.startCrossSeedRoutine()
 
 
 def symbolLink(fromLoc, toLoc):

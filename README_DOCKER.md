@@ -1,7 +1,30 @@
 # Seedcross - 外站辅种软件 (No Login Version)
 # All @login_required decorators removed, supports env var pre-configuration
 
-## Quick Start
+## Automated Image Build (GitHub Actions)
+
+`.github/workflows/docker-image.yml` builds a multi-arch (`linux/amd64`, `linux/arm64`) image with Buildx and pushes it to GitHub Container Registry automatically:
+
+- Push to `main` → `ghcr.io/jadylc/seedcross:latest`, `:main`, `:sha-<short>`
+- Push tag `vX.Y.Z` → additionally `:X.Y.Z` and `:X.Y`
+- Pull request / manual `workflow_dispatch` → build only (no push)
+
+Trigger manually via **Actions → Build and Push Docker Image → Run workflow**, or simply push a commit/tag to `main`.
+
+Pull the prebuilt image:
+
+```sh
+docker pull ghcr.io/jadylc/seedcross:latest
+```
+
+## Quick Start (Local Build)
+
+```sh
+./docker-build.sh                 # build local image ghcr.io/jadylc/seedcross:latest
+PUSH=1 ./docker-build.sh v1.0.0   # build and push (docker login ghcr.io first)
+```
+
+Legacy manual build/push to Docker Hub still works:
 
 ```sh
 docker build -t lc121a/seedcross:latest .
@@ -57,11 +80,13 @@ services:
 
 | Variable | Description | Example |
 |----------|-------------|---------|
-| `SC_CLIENT_TYPE` | Download client type: `qb`, `tr`, `de` | `qb` |
-| `SC_CLIENT_HOST` | Download client IP address | `192.168.1.100` |
-| `SC_CLIENT_PORT` | Download client port | `8080` |
-| `SC_CLIENT_USERNAME` | Download client username | `admin` |
-| `SC_CLIENT_PASSWORD` | Download client password | `secret` |
+| `SC_CLIENT_TYPE` | Legacy single-client type: `qb`, `tr`, `de` | `qb` |
+| `SC_CLIENT_HOST` | Legacy single-client IP address | `192.168.1.100` |
+| `SC_CLIENT_PORT` | Legacy single-client port | `8080` |
+| `SC_CLIENT_USERNAME` | Legacy single-client username | `admin` |
+| `SC_CLIENT_PASSWORD` | Legacy single-client password | `secret` |
+| `SC_CLIENT_NAME` | Legacy single-client display name | `Default` |
+| `SC_CLIENT_<N>_NAME` / `_TYPE` / `_HOST` / `_PORT` / `_USERNAME` / `_PASSWORD` | Indexed multi-client vars (N=1,2,...), override/add named clients | `SC_CLIENT_1_HOST=192.168.1.100`, `SC_CLIENT_2_HOST=192.168.1.101` |
 | `SC_JACKETT_URL` | Jackett/Prowlarr URL | `http://192.168.1.100:9117/` |
 | `SC_JACKETT_API_KEY` | Jackett/Prowlarr API key | `xxx` |
 | `SC_JACKETT_PROWLARR` | 0=Jackett, 1=Prowlarr | `1` |

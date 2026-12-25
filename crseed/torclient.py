@@ -22,6 +22,9 @@ def getDownloadClient(scsetting, log=None):
         scobj = TrDownloadClient(scsetting, log)
     elif scsetting.clienttype == 'de':
         scobj = DeDownloadClient(scsetting, log)
+    else:
+        return None
+    scobj.client_name = getattr(scsetting, 'name', '')
     return scobj
 
 
@@ -37,7 +40,8 @@ class DownloadClientBase(metaclass=ABCMeta):
     def log(self, msg):
         if self.logger:
             self.logger.message(msg)
-        logger.debug(msg)
+        else:
+            logger.debug(msg)
 
 
 class TrDownloadClient(DownloadClientBase):

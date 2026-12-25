@@ -27,6 +27,9 @@ urlpatterns = [
 
 urlpatterns += [
     path('crseed/settings', crview.settingsView,  name='home'),
+    path('crseed/clients/add', crview.clientAddView, name='cs_client_add'),
+    path('crseed/clients/<int:id>/edit', crview.clientEditView, name='cs_client_edit'),
+    path('crseed/clients/<int:id>/delete', crview.clientDeleteView, name='cs_client_delete'),
     path('crseed/start', crview.proceedCrossSeed, name='cs_start'),
     path('crseed/settings', crview.settingsView,  name='cs_setting'),
     path('crseed/listtable', crview.CrossedTorrentTable.as_view(), name='cs_listtable'),

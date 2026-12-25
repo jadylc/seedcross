@@ -12,26 +12,80 @@ python3 manage.py migrate
 python3 manage.py shell -c "
 import os, django
 django.setup()
-from crseed.models import ProcessParam, TorClientSetting
+from crseed.models import ProcessParam, TorClientSetting, DownloadClient
 
-# Create or update TorClientSetting
-client = TorClientSetting.objects.first()
-if not client:
-    client = TorClientSetting()
+# Create or update download clients from SC_CLIENT_* env vars.
+# Legacy single-client vars (SC_CLIENT_HOST/PORT/...) update the first client;
+# indexed vars (SC_CLIENT_1_TYPE, SC_CLIENT_2_HOST, ...) add/update named clients.
+legacy_keys = ['SC_CLIENT_HOST', 'SC_CLIENT_PORT', 'SC_CLIENT_USERNAME',
+               'SC_CLIENT_PASSWORD', 'SC_CLIENT_TYPE']
+has_legacy = any(k in os.environ for k in legacy_keys)
 
-for env_key, field, type_name in [
-    ('SC_CLIENT_HOST', 'host', 'str'),
-    ('SC_CLIENT_PORT', 'port', 'int'),
-    ('SC_CLIENT_USERNAME', 'username', 'str'),
-    ('SC_CLIENT_PASSWORD', 'password', 'str'),
-    ('SC_CLIENT_TYPE', 'clienttype', 'str'),
-]:
-    if env_key in os.environ:
-        val = os.environ[env_key]
-        if type_name == 'int':
-            val = int(val)
-        setattr(client, field, val)
-client.save()
+client_specs = []
+if has_legacy:
+    legacy = TorClientSetting.objects.first()
+    if not legacy:
+        legacy = TorClientSetting()
+    for env_key, field, type_name in [
+        ('SC_CLIENT_HOST', 'host', 'str'),
+        ('SC_CLIENT_PORT', 'port', 'int'),
+        ('SC_CLIENT_USERNAME', 'username', 'str'),
+        ('SC_CLIENT_PASSWORD', 'password', 'str'),
+        ('SC_CLIENT_TYPE', 'clienttype', 'str'),
+    ]:
+        if env_key in os.environ:
+            val = os.environ[env_key]
+            if type_name == 'int':
+                val = int(val)
+            setattr(legacy, field, val)
+    legacy.save()
+    if legacy.host:
+        client_specs.append({
+            'name': os.environ.get('SC_CLIENT_NAME', 'Default'),
+            'clienttype': legacy.clienttype or 'de',
+            'host': legacy.host,
+            'port': legacy.port,
+            'username': legacy.username or '',
+            'password': legacy.password or '',
+        })
+
+indexes = sorted({int(k.split('_')[2]) for k in os.environ
+                  if k.startswith('SC_CLIENT_') and len(k.split('_')) >= 4
+                  and k.split('_')[2].isdigit()})
+for idx in indexes:
+    prefix = 'SC_CLIENT_%d_' % idx
+    spec = {
+        'name': os.environ.get(prefix + 'NAME', 'Client %d' % idx),
+        'clienttype': os.environ.get(prefix + 'TYPE', 'qb'),
+        'host': os.environ.get(prefix + 'HOST', ''),
+        'port': int(os.environ.get(prefix + 'PORT', '8091')),
+        'username': os.environ.get(prefix + 'USERNAME', ''),
+        'password': os.environ.get(prefix + 'PASSWORD', ''),
+    }
+    if spec['host']:
+        client_specs.append(spec)
+
+for spec in client_specs:
+    client = DownloadClient.objects.filter(name=spec['name']).first()
+    if not client:
+        client = DownloadClient(name=spec['name'])
+    for key, val in spec.items():
+        if key != 'name':
+            setattr(client, key, val)
+    client.save()
+
+# Keep the legacy row pointing at the first configured client.
+first_client = DownloadClient.objects.first()
+if first_client:
+    legacy = TorClientSetting.objects.first()
+    if not legacy:
+        legacy = TorClientSetting()
+    legacy.clienttype = first_client.clienttype
+    legacy.host = first_client.host
+    legacy.port = first_client.port
+    legacy.username = first_client.username
+    legacy.password = first_client.password
+    legacy.save()
 
 # Create or update ProcessParam
 config = ProcessParam.objects.first()
@@ -75,6 +129,11 @@ for env_key, field, type_name in [
         setattr(config, field, val)
 
 config.save()
+if first_client:
+    legacy = TorClientSetting.objects.first()
+    if legacy:
+        legacy.process_param = config
+        legacy.save()
 print('Env-based settings initialized')
 "
 
