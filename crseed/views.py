@@ -79,7 +79,7 @@ def settingsView(request):
             crtasks.startCrossSeedRoutine()
             return redirect('cs_list')
         else:
-            messages.error(request, "Check error messages")
+            messages.error(request, "请检查错误提示信息")
             return render(request, 'crseed/settings.html', {
                 'form': form, 'clients': clients,
             })
@@ -169,7 +169,9 @@ def syncLegacyClient(client):
     legacy.port = client.port
     legacy.username = client.username
     legacy.password = client.password
-    legacy.process_param = getConfig()
+    config = ProcessParam.objects.first()
+    if config:
+        legacy.process_param = config
     legacy.save()
 
 
@@ -226,7 +228,7 @@ def cancelTasks(request):
 
 class CrossedTorrentTable(AjaxDatatableView):
     model = CrossTorrent
-    title = 'Crossed torrents'
+    title = '辅种记录'
     show_column_filters = False
     initial_order = [
         ["added_date", "desc"],
@@ -236,58 +238,58 @@ class CrossedTorrentTable(AjaxDatatableView):
         {
             'name': 'added_date',
             'visible': True,
-            'title': 'Added on',
+            'title': '添加时间',
             'searchable': False,
         },
         {
             'name': 'client',
             'foreign_field': 'client__name',
-            'title': 'Client',
+            'title': '下载器',
             'visible': True,
             'searchable': True,
         },
         {
             'name': 'name',
             'visible': True,
-            'title': 'Torrent Name',
+            'title': '种子名称',
             'searchable': True,
         },
         {
             'name': 'sizeStr',
             'visible': True,
-            'title': 'Size',
+            'title': '大小',
             'sort_field': 'size',
             'searchable': False,
         },
         {
             'name': 'tracker',
-            'title': 'Tracker',
+            'title': '站点',
             'visible': True,
             'searchable': False,
         },
         {
             'name': 'crossed_with',
             'foreign_field': 'crossed_with__name',
-            'title': 'Crossed with (local)',
+            'title': '对应本地种子',
             'visible': True,
             'searchable': True,
         },
         {
             'name': 'crossed_with_tracker',
             'foreign_field': 'crossed_with__tracker',
-            'title': 'Tracker (local)',
+            'title': '本地站点',
             'visible': True,
             'searchable': False,
         },
         {
             'name': 'location',
             'visible': True,
-            'title': 'Location',
+            'title': '保存路径',
             'searchable': False,
         },
         {
             'name': 'fixbtn',
-            'title': 'Fix',
+            'title': '修复',
             'className': 'dt-center',
             'placeholder': True,
             'searchable': False,
@@ -296,7 +298,7 @@ class CrossedTorrentTable(AjaxDatatableView):
         {
             'name': 'fixed',
             'visible': False,
-            'title': 'fixed',
+            'title': '已修复',
             'searchable': False,
         },
     ]
@@ -306,7 +308,7 @@ class CrossedTorrentTable(AjaxDatatableView):
             row['fixbtn'] = """
                         <a href="#" class="btn btn-outline-primary btn-sm"
                         onclick="var id=this.closest('tr').id.substr(4); $.ajax({url: '/crseed/fix_path/'+ id}); $('#datatable').DataTable().ajax.reload(null, false); return false;">
-                        Fix
+                        修复
                         </a>
             """
         else:
@@ -321,7 +323,7 @@ def crossTorrentListView(request):
 
 class SearchHistoryTable(AjaxDatatableView):
     model = SearchedHistory
-    title = 'Search history'
+    title = '搜索历史'
     show_column_filters = False
     initial_order = [
         ["added_date", "desc"],
@@ -331,43 +333,43 @@ class SearchHistoryTable(AjaxDatatableView):
         {
             'name': 'added_date',
             'visible': True,
-            'title': 'Added on',
+            'title': '添加时间',
             'searchable': False,
         },
         {
             'name': 'client',
             'foreign_field': 'client__name',
-            'title': 'Client',
+            'title': '下载器',
             'visible': True,
             'searchable': True,
         },
         {
             'name': 'name',
             'visible': True,
-            'title': 'Torrent Name',
+            'title': '种子名称',
         },
         {
             'name': 'sizeStr',
             'visible': True,
-            'title': 'Size',
+            'title': '大小',
             'sort_field': 'size',
             'searchable': False,
         },
         {
             'name': 'location',
-            'title': 'Location',
+            'title': '保存路径',
             'visible': True,
             'searchable': False,
         },
         {
             'name': 'tracker',
-            'title': 'Tracker',
+            'title': '站点',
             'visible': True,
             'searchable': False,
         },
         {
             'name': 'delbtn',
-            'title': 'Delete',
+            'title': '删除',
             'className': 'dt-center',
             'placeholder': True,
             'searchable': False,
@@ -379,7 +381,7 @@ class SearchHistoryTable(AjaxDatatableView):
         row['delbtn'] = """
                     <a href="#" class="btn btn-outline-primary btn-sm"
                     onclick="var id=this.closest('tr').id.substr(4); $.ajax({url: '/crseed/delete_history/'+ id}); $('#datatable').DataTable().ajax.reload(); return true;">
-                    Delete
+                    删除
                     </a>
         """
 

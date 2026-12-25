@@ -12,49 +12,36 @@ class UserLoginForm(AuthenticationForm):
     def __init__(self, *args, **kwargs):
         super(UserLoginForm, self).__init__(*args, **kwargs)
 
-    username = forms.CharField(label='Username')
-    password = forms.CharField(label='Password', widget=forms.PasswordInput())
-
-    # helper = FormHelper()
-    # # helper.form_class = 'form-horizontal'
-    # helper.label_class = 'col-lg-2'
-    # helper.field_class = 'col-lg-4'
-    # helper.layout = Layout(
-    #     'username',
-    #     'password',
-    #     Submit('submit', 'Login'),
-    # )
+    username = forms.CharField(label='用户名')
+    password = forms.CharField(label='密码', widget=forms.PasswordInput())
 
 
-# https://stackoverflow.com/questions/35256802/how-to-implement-password-change-form-in-django-1-9
 class PasswordChangeCustomForm(PasswordChangeForm):
     error_css_class = 'has-error'
-    error_messages = {'password_incorrect': "input password"}
+    error_messages = {'password_incorrect': "原密码输入有误"}
     old_password = CharField(
         required=True,
-        label='Current Password',
+        label='当前密码',
         widget=PasswordInput(attrs={'class': 'form-control'}),
-        error_messages={'required': 'Input old password'})
+        error_messages={'required': '请输入当前密码'})
 
     new_password1 = CharField(
         required=True,
-        label='New Password',
+        label='新密码',
         widget=PasswordInput(attrs={'class': 'form-control'}),
-        error_messages={'required': 'Please input New Pasword'})
+        error_messages={'required': '请输入新密码'})
     new_password2 = CharField(
         required=True,
-        label='New Password (Confirm)',
+        label='确认新密码',
         widget=PasswordInput(attrs={'class': 'form-control'}),
-        error_messages={'required': 'Please input New Pasword'})
+        error_messages={'required': '请再次输入新密码'})
 
     helper = FormHelper()
-    # helper.form_class = 'form-horizontal'
     helper.label_class = 'col-lg-3'
     helper.field_class = 'col-lg-6'
     helper.layout = Layout(
         'old_password',
         'new_password1',
         'new_password2',
-        Submit('submit', 'Change Password'),
+        Submit('submit', '修改密码'),
     )
-

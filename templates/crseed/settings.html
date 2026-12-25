@@ -1,10 +1,11 @@
 {% extends "base_generic.html" %}
 {% load crispy_forms_tags %}
+{% block title %}设置 - SeedCross{% endblock %}
 {% block content %}
 <div>
 
 <div class="row mx-3">
-    <span class="ml-3 mt-4 mr-auto" ><h4>Settings</h4></span>
+    <span class="ml-3 mt-4 mr-auto" ><h4>设置</h4></span>
 </div>
 
 <div class="row my-3 justify-content-center">
@@ -12,19 +13,19 @@
 
         <div class="card mb-4">
             <div class="card-header d-flex justify-content-between align-items-center">
-                <strong>Download Client Setting</strong>
-                <a href="{% url 'cs_client_add' %}" class="btn btn-sm btn-primary">Add Client</a>
+                <strong>下载器设置</strong>
+                <a href="{% url 'cs_client_add' %}" class="btn btn-sm btn-primary">添加下载器</a>
             </div>
             <div class="card-body">
                 {% if clients %}
                 <table class="table table-sm table-striped mb-0">
                     <thead>
                         <tr>
-                            <th>Name</th>
-                            <th>Type</th>
-                            <th>Host</th>
-                            <th>Enabled</th>
-                            <th>Actions</th>
+                            <th>名称</th>
+                            <th>类型</th>
+                            <th>主机</th>
+                            <th>启用</th>
+                            <th>操作</th>
                         </tr>
                     </thead>
                     <tbody>
@@ -33,13 +34,13 @@
                             <td>{{ c.name }}</td>
                             <td>{{ c.get_clienttype_display }}</td>
                             <td>{{ c.host }}:{{ c.port }}</td>
-                            <td>{% if c.enabled %}Yes{% else %}No{% endif %}</td>
+                            <td>{% if c.enabled %}是{% else %}否{% endif %}</td>
                             <td>
-                                <a href="{% url 'cs_client_edit' c.id %}" class="btn btn-sm btn-outline-primary">Edit</a>
+                                <a href="{% url 'cs_client_edit' c.id %}" class="btn btn-sm btn-outline-primary">编辑</a>
                                 <form method="post" action="{% url 'cs_client_delete' c.id %}" style="display:inline;"
-                                      onsubmit="return confirm('Delete client {{ c.name }}? Search/Crossed history for this client will remain but be unlinked.');">
+                                      onsubmit="return confirm('确定删除下载器 {{ c.name }}？该下载器的搜索/辅种历史会保留但解除关联。');">
                                     {% csrf_token %}
-                                    <button type="submit" class="btn btn-sm btn-outline-danger">Delete</button>
+                                    <button type="submit" class="btn btn-sm btn-outline-danger">删除</button>
                                 </form>
                             </td>
                         </tr>
@@ -47,7 +48,7 @@
                     </tbody>
                 </table>
                 {% else %}
-                <p class="text-muted mb-0">No download clients configured. Add one to start cross-seeding.</p>
+                <p class="text-muted mb-0">还没有配置下载器，请先添加一个再开始辅种。</p>
                 {% endif %}
             </div>
         </div>
@@ -64,7 +65,6 @@
 <script type="text/javascript">
     $(document).ready(function() {
         $('#check_id').on('change',function(){
-            // console.log($(this).is(":checked") );
             if( $(this).is(":checked")){
                 $("#CategoryIndexers").show()
              }

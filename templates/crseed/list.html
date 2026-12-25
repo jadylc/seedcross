@@ -1,5 +1,6 @@
 {% extends "base_generic.html" %}
 {% load static %}
+{% block title %}开始辅种 - SeedCross{% endblock %}
 {% block stylesheet %}
 <link href="{% static 'ajax_datatable/css/style.css' %}" rel="stylesheet" />
 <link rel="stylesheet" type="text/css" href="{% static 'css/jquery.dataTables.css' %}">
@@ -9,11 +10,11 @@
 <div>
     <div class="row mx-3">
         <div class="ml-3 mt-4 mr-auto">
-            <a href="{% url 'cs_start' %}" class="btn  btn-primary ">Start Cross Seed</a>
+            <a href="{% url 'cs_start' %}" class="btn  btn-primary ">开始辅种</a>
         </div>
         <div class="mr-3 my-3">
             <!-- <button type="button" id="clearRecBtn" class="btn btn-danger">Clear Records</button> -->
-            <a href="{% url 'cs_clearcrossed' %}"  id="clearRecBtn" class="btn  btn-warning ">Clear records</a>
+            <a href="{% url 'cs_clearcrossed' %}"  id="clearRecBtn" class="btn  btn-warning ">清空记录</a>
         </div>
     </div>
 
@@ -38,12 +39,14 @@
 {% block script%}
 <script type="text/javascript" src="{% static 'ajax_datatable/js/utils.js' %}"></script>
 <script type="text/javascript" charset="utf8" src="{% static 'js/jquery.dataTables.js' %}"></script>
+<script type="text/javascript" src="{% static 'js/seedcross-zh.js' %}"></script>
 
 
 <script>
 
 $(document).ready(function () {
         AjaxDatatableViewUtils.init({
+            language: SeedCrossZh.language
         });
         AjaxDatatableViewUtils.initialize_table(
             $('#datatable'),
@@ -85,7 +88,7 @@ $(document).ready(function () {
             url: '/crseed/processlog',
             success: function (data) {
                 // $('#list_contents').html(data);
-                $('#clientName').html( data[0].fields.client_name || 'All clients')
+                $('#clientName').html( data[0].fields.client_name || '全部下载器')
                 $('#clientCount').html( data[0].fields.total_in_client + ' / ' + data[0].fields.progress)
                 $('#sessionCount').html( data[0].fields.flow_limit + ' / ' + data[0].fields.query_count)
                 $('#downloadCount').html( data[0].fields.download_count)
