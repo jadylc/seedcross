@@ -119,6 +119,8 @@ If you want to search specific trackers:
 
 `Max size difference (bytes) when compare torrents.` Some trackers will include an additional text file within a release meaning the size of the torrent is slightly different however, the main file contents are the same, this setting will allow for those torrents to be grabbed. You can adjust this setting if required.
 
+**Release metadata check**: size is no longer the only criterion. SeedCross also parses both the local torrent name and each search result title (via guessit) and compares release attributes such as release group, resolution, source (WEB-DL vs WEBRip vs BluRay), video codec, audio codec/channels, REMUX/edition and season/episode. This prevents false matches where different WEB-DL groups have exactly the same byte size. A field only rejects a match when both sides expose it and they disagree, so unrecognised naming styles fall back to size-only matching.
+
 `Search CJK title` - This will include CJK symbols within the search https://en.wikipedia.org/wiki/CJK_Symbols_and_Punctuation
 
 `Category indexers` (Categorise Indexers) - If enabled you can use the values entered in the Trackers / Indexers: section and assign them to specific categories, this is useful when you don't want to search for TV shows on a Music Tracker. 

@@ -11,6 +11,8 @@ import xml.etree.ElementTree as ET
 
 from .torcategory import GuessCategoryUtils
 from .tortitle import parseMovieName
+from .releasemeta import (release_fingerprint, release_fingerprint_from_title,
+                          compare_release_metadata)
 from .models import CrossTorrent, TaskControl, SearchedHistory
 from .torclient import SeedingTorrent
 
@@ -396,6 +398,11 @@ class Searcher:
 
     def _get_matching_results(self, local_release_data, index_result, log):
         matching_results = []
+        rejected_by_metadata = 0
+        # Metadata fingerprint of the local torrent, used to reject results
+        # that share the same size but differ in release attributes (most
+        # notably different WEB-DL release groups).
+        local_fp = release_fingerprint(local_release_data.get('guessed_data'))
         # print(f'Parsing { len(self.search_results) } results. ', end='')
 
         for result in index_result:
@@ -412,9 +419,19 @@ class Searcher:
 
             if abs(result.size -
                    local_release_data['size']) <= max_size_difference:
+                remote_fp = result.fingerprint or release_fingerprint_from_title(result.title)
+                matched, reason = compare_release_metadata(local_fp, remote_fp)
+                if not matched:
+                    rejected_by_metadata += 1
+                    logger.info(
+                        "Rejected size-only match '%s' (%s): %s",
+                        result.title, result.indexer, reason)
+                    continue
                 matching_results.append(result)
 
         s = f'{ len(matching_results) } matched of { len(index_result) } results.'
+        if rejected_by_metadata:
+            s += f' ({rejected_by_metadata} size-only matches rejected by metadata)'
 
         logger.info(s)
         log.message(s)
@@ -424,7 +441,7 @@ class Searcher:
 
 class IndexResult():
     def __init__(self, indexer, categories, title, downloadUrl, infoUrl, size,
-                 imdbId, TrackerType):
+                 imdbId, TrackerType, fingerprint=None):
         self.indexer = indexer
         self.categories = categories
         self.title = title
@@ -433,6 +450,9 @@ class IndexResult():
         self.size = size
         self.imdbId = imdbId
         self.TrackerType = TrackerType
+        # Metadata fingerprint parsed from the release title; computed lazily
+        # when not supplied.
+        self.fingerprint = fingerprint or release_fingerprint_from_title(title)
 
 
 def categoryMovie(category):
