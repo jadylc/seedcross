@@ -85,6 +85,8 @@ class ParamSettingForm(forms.Form):
     map_from_path = forms.CharField(
         label='路径映射：下载器路径前缀（QB/Tr/De）', required=False)
     map_to_path = forms.CharField(label='路径映射：SeedCross 本机路径前缀', required=False)
+    auto_readd_paused = forms.BooleanField(
+        label='辅种匹配后自动建硬链并暂停重加（不自动开始/校验，Transmission）', required=False)
 
     def __init__(self, *args, **kwargs):
         super().__init__(*args, **kwargs)
@@ -131,6 +133,7 @@ class ParamSettingForm(forms.Form):
             HTML("""
             <p><strong>路径修复选项</strong>（要求下载器与 SeedCross 运行在同一台机器上）</p>
             """),
+            Field('auto_readd_paused'),
             Row(Column(Field('map_from_path'),
                        css_class='form-group col-md-6 mb-0'),
                 Column(Field('map_to_path'),

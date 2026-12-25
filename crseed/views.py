@@ -64,6 +64,7 @@ def settingsView(request):
                 'reload_interval_min']
             config.map_from_path = form.cleaned_data['map_from_path']
             config.map_to_path = form.cleaned_data['map_to_path']
+            config.auto_readd_paused = form.cleaned_data['auto_readd_paused']
             # TODO: shoud this be configurable
             # config.max_size_difference = 10
             config.max_size_difference = form.cleaned_data['max_size_difference']
@@ -107,6 +108,7 @@ def settingsView(request):
             "reload_interval_min": config.reload_interval_min,
             "map_from_path": config.map_from_path,
             "map_to_path": config.map_to_path,
+            "auto_readd_paused": config.auto_readd_paused,
             # TODO: shoud this be configurable
             "max_size_difference": config.max_size_difference,
         })
@@ -624,36 +626,36 @@ def _safe_remove_link(link):
     return True, '已删除链接: ' + link.link_path
 
 
-def _readd_torrent_paused(client_setting, tor, log):
-    """Fix paths to exact torrent file names, then re-add paused (no start).
+def readdTorrentPaused(dl, tor, log=None):
+    """Create links matching the torrent's exact internal file paths, then
+    remove the torrent entry (keeping data) and re-add it in paused state.
 
-    Only for Transmission: remove the old torrent entry (keeping data), then
-    add again with paused=True so Transmission does not auto-start or verify.
+    Never starts the torrent and never triggers verification.
     Returns (success, message).
     """
+    def say(msg):
+        if log is not None:
+            log.message(msg)
+        else:
+            print(msg)
+
     if not tor.download_url:
         return False, '该辅种记录没有保存下载链接，无法重新添加'
     if not tor.client or tor.client.clienttype != 'tr':
         return False, '仅支持 Transmission 下载器的重新添加'
-
-    class _QuietLog:
-        def message(self, msg, error_abort=0):
-            print('[readd] ' + msg)
-
-    dl = getDownloadClient(tor.client or client_setting, _QuietLog())
-    if not dl or not dl.connect():
+    if not tor.crossed_with:
+        return False, '缺少对应本地种子信息，无法建立链接'
+    if dl is None or not dl.connect():
         return False, '无法连接到 Transmission 下载器'
 
-    # 1. Read expected file paths from the torrent already in Transmission
     expected_files = dl.getTorrentFiles(tor.hash)
     if not expected_files:
-        return False, '无法读取种子内文件列表（可能已被删除），请先恢复该种子'
+        return False, '无法读取种子内文件列表'
 
     save_dir = mapDockerPathToReal(tor.download_dir or tor.location or '')
     if not save_dir:
         return False, '无法确定种子保存目录'
 
-    # 2. Build a hardlink (never copy) at each exact path the torrent expects
     src_base = mapDockerPathToReal(
         os.path.join(tor.crossed_with.location or '', tor.crossed_with.name))
     created_links = []
@@ -663,7 +665,7 @@ def _readd_torrent_paused(client_setting, tor, log):
             return False, '种子内文件路径不合法: ' + rel
         dst = os.path.join(save_dir, rel)
         if os.path.lexists(dst):
-            continue  # already present
+            continue
         if os.path.isfile(src_base):
             src = src_base
         elif os.path.isdir(src_base):
@@ -682,7 +684,6 @@ def _readd_torrent_paused(client_setting, tor, log):
             return False, '创建链接失败: ' + msg
         created_links.append(dst)
 
-    # 3. Remove the old torrent entry (keep data) and re-add paused
     if not dl.removeTorrentKeepData(tor.hash):
         return False, '移除旧种子失败，已创建的链接保留在链接管理中'
     st = dl.addTorrentUrl(tor.download_url, tor.download_dir or tor.location or '',
@@ -692,13 +693,18 @@ def _readd_torrent_paused(client_setting, tor, log):
     tor.hash = getattr(st, 'torrent_hash', '') or tor.hash
     tor.fixed = True
     tor.save(update_fields=['hash', 'fixed'])
-    return True, '已按种子文件列表建立 %d 个硬链接，并暂停状态重新添加（不自动开始/校验）' % len(created_links)
+    msg = '已按种子文件列表建立 %d 个链接，并暂停状态重新添加（未启动/未校验）' % len(created_links)
+    say(msg)
+    return True, msg
 
 
 def ajaxFixReaddView(request, id):
-    """Opt-in: fix paths to exact torrent file layout and re-add paused."""
+    """Opt-in button on an existing record: fix paths and re-add paused."""
     tor = get_object_or_404(CrossTorrent, pk=id)
-    ok, message = _readd_torrent_paused(None, tor, None)
+    dl = None
+    if tor.client and tor.client.clienttype == 'tr':
+        dl = getDownloadClient(tor.client)
+    ok, message = readdTorrentPaused(dl, tor)
     return JsonResponse({'ok': ok, 'message': message, 'name': tor.name})
 
 

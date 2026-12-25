@@ -647,9 +647,21 @@ def iterTorrents(dlclient, process_param, log, client=None):
                 if h:
                     existing_hashes.add(h)
                 log.inc(download_count=1)
-                saveCrossedTorrent(st, dbSearchTor, client,
-                                   download_url=result.downloadUrl or '',
-                                   indexer=result.indexer or '')
+                ct = saveCrossedTorrent(st, dbSearchTor, client,
+                                        download_url=result.downloadUrl or '',
+                                        indexer=result.indexer or '')
+                # For Transmission, automatically link to exact torrent paths
+                # and re-add paused (never auto-start / verify) right away.
+                if (getattr(process_param, 'auto_readd_paused', True)
+                        and client is not None and client.clienttype == 'tr'):
+                    try:
+                        from .views import readdTorrentPaused
+                        ok, msg = readdTorrentPaused(dlclient, ct, log)
+                        if not ok:
+                            log.message('自动建链重加未完成: ' + msg)
+                    except Exception as e:
+                        logger.exception('auto_readd_paused failed')
+                        log.message('自动建链重加异常: ' + repr(e))
 
 
         time.sleep(FlowControlInterval)
