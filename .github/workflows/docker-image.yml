@@ -29,6 +29,10 @@ jobs:
       - name: Checkout
         uses: actions/checkout@v4
 
+      - name: Verify Python syntax
+        run: |
+          python3 -m compileall -q crseed csui accounts manage.py
+
       - name: Set up QEMU
         uses: docker/setup-qemu-action@v3
 
