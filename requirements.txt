@@ -1,6 +1,6 @@
 asgiref
 deluge-client
-Django
+Django>=3.2,<4.0
 django-ajax-datatable
 django-background-tasks
 django-crispy-forms==1.14.0

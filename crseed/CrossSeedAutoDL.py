@@ -40,41 +40,82 @@ class Searcher:
         self.process_param = process_param
         # TODO: shoud this be configurable
         self.max_size_difference = process_param.max_size_difference
-        self.indexer_caps = self._get_jackett_indexer_caps()
+        self._indexer_caps = {}
+        self._caps_loaded = False
 
     def _get_jackett_indexer_caps(self):
         """
         Gets and caches the capabilities of configured Jackett indexers.
+        Uses the official Torznab t=indexers endpoint (XML), falling back to
+        the internal dashboard JSON API or an empty dict on failure so that a
+        capabilities lookup error never aborts a cross-seed run.
         """
         if self.process_param.jackett_prowlarr != 0:
             return {}
 
-        base_url = self.process_param.jackett_url.strip('/') + '/api/v2.0/indexers'
-        params = {'apikey': self.process_param.jackett_api_key, '_': int(time.time() * 1000), 'configured': 'true'}
-        
+        caps = {}
+        base_url = self.process_param.jackett_url.strip('/')
+        apikey = self.process_param.jackett_api_key
+
+        # Cache the result for the lifetime of this Searcher (one query)
+        if self._caps_loaded:
+            return self._indexer_caps
+        self._caps_loaded = True
+
+        # Official Torznab endpoint: /api/v2.0/indexers/all/results/torznab/api?t=indexers&configured=true
+        torznab_url = base_url + '/api/v2.0/indexers/all/results/torznab/api'
+        params = {
+            'apikey': apikey,
+            't': 'indexers',
+            'configured': 'true',
+            '_': int(time.time() * 1000),
+        }
         try:
-            resp = requests.get(base_url, params=params, timeout=15)
+            resp = requests.get(torznab_url, params=params, timeout=15)
             resp.raise_for_status()
             root = ET.fromstring(resp.content)
-            caps = {}
-            for indexer in root.findall('indexer'):
+            for indexer in root.findall('.//indexer'):
                 indexer_id = indexer.get('id')
                 if not indexer_id:
                     continue
-                
                 supports_tv = False
                 caps_node = indexer.find('caps')
                 if caps_node is not None:
-                    for cat in caps_node.findall('category'):
-                        if cat.get('id').startswith('5'): # TV categories are 5xxx
+                    for cat in caps_node.findall('.//category'):
+                        cat_id = cat.get('id') or ''
+                        if cat_id.startswith('5'):  # TV categories are 5xxx
                             supports_tv = True
                             break
                 caps[indexer_id] = {'supports_tv': supports_tv}
             logger.info(f"Successfully fetched capabilities for {len(caps)} Jackett indexers.")
+            self._indexer_caps = caps
             return caps
         except (requests.exceptions.RequestException, ET.ParseError) as e:
-            logger.error(f"Failed to get and parse Jackett indexer capabilities: {e}")
-            return {}
+            logger.warning(f"Torznab indexer capabilities unavailable: {e}")
+
+        # Fallback: internal Jackett dashboard JSON API
+        try:
+            resp = requests.get(
+                base_url + '/api/v2.0/indexers',
+                params={'apikey': apikey, 'configured': 'true'},
+                timeout=15,
+            )
+            resp.raise_for_status()
+            for indexer in resp.json():
+                indexer_id = indexer.get('id')
+                if not indexer_id:
+                    continue
+                caps_node = indexer.get('caps') or {}
+                categories = caps_node.get('categories') or []
+                supports_tv = any(str(cat.get('id', '')).startswith('5')
+                                  for cat in categories)
+                caps[indexer_id] = {'supports_tv': supports_tv}
+            logger.info(f"Successfully fetched capabilities for {len(caps)} Jackett indexers (JSON fallback).")
+        except (requests.exceptions.RequestException, ValueError, TypeError, KeyError) as e:
+            logger.warning(f"Failed to get Jackett indexer capabilities: {e}")
+
+        self._indexer_caps = caps
+        return caps
 
     def search(self, local_release_data, log, guess_cat=''):
         if local_release_data['size'] is None:
@@ -276,13 +317,18 @@ class Searcher:
         final_trackers = []
         if trackers_str:
             trackers = [t.strip() for t in trackers_str.split(',')]
-            if is_tv_search and self.indexer_caps:
-                for tracker in trackers:
-                    if self.indexer_caps.get(tracker, {}).get('supports_tv'):
+            if is_tv_search and self.process_param.jackett_prowlarr == 0:
+                caps = self._get_jackett_indexer_caps()
+                if caps:
+                    for tracker in trackers:
+                        if tracker in caps and not caps[tracker].get('supports_tv'):
+                            continue
                         final_trackers.append(tracker)
-                if not final_trackers:
-                    logger.info(f"Skipping TV search for '{search_query}' as no configured indexers support TV.")
-                    return None
+                    if not final_trackers:
+                        logger.info(f"Skipping TV search for '{search_query}' as no configured indexers support TV.")
+                        return None
+                else:
+                    final_trackers = trackers
             else:
                 final_trackers = trackers
         

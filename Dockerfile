@@ -1,5 +1,5 @@
 # syntax=docker/dockerfile:1
-FROM python:slim
+FROM python:3.10-slim
 ENV PYTHONUNBUFFERED=1
 WORKDIR /code/seedcross
 COPY requirements.txt /code/seedcross/
