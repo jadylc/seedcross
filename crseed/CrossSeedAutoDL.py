@@ -534,7 +534,7 @@ def saveSearchedTorrent(st, client=None):
     # newSt.status = status
 
 
-def saveCrossedTorrent(st, searchTor, client=None):
+def saveCrossedTorrent(st, searchTor, client=None, download_url='', indexer=''):
     newCt = CrossTorrent()
     newCt.client = client
     newCt.hash = getattr(st, 'torrent_hash', '') or ''
@@ -544,6 +544,9 @@ def saveCrossedTorrent(st, searchTor, client=None):
     newCt.crossed_with = searchTor
     newCt.tracker = st.tracker
     newCt.added_date = st.added_date
+    newCt.download_url = download_url or ''
+    newCt.indexer = indexer or ''
+    newCt.download_dir = st.save_path or ''
     newCt.save()
     return newCt
 
@@ -644,7 +647,9 @@ def iterTorrents(dlclient, process_param, log, client=None):
                 if h:
                     existing_hashes.add(h)
                 log.inc(download_count=1)
-                saveCrossedTorrent(st, dbSearchTor, client)
+                saveCrossedTorrent(st, dbSearchTor, client,
+                                   download_url=result.downloadUrl or '',
+                                   indexer=result.indexer or '')
 
 
         time.sleep(FlowControlInterval)

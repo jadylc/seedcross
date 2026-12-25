@@ -7,7 +7,8 @@ from django.contrib.auth.decorators import login_required
 from .forms import ParamSettingForm, DownloadClientForm
 from .models import (ProcessParam, DownloadClient, TorClientSetting,
                      CrossTorrent, SearchedHistory, ProcessLog, TaskControl,
-                     FixedLink)
+                     FixedLink, CLIENT_TYPES)
+from .torclient import getDownloadClient
 from ajax_datatable.views import AjaxDatatableView
 from django.core import serializers
 from django.contrib import messages
@@ -191,10 +192,8 @@ def StartTask():
         taskctrl = TaskControl()
     taskctrl.cancel_task = 0
     taskctrl.save()
-
-    log = ProcessLog()
-    log.live = True
-    log.save()
+    # The task itself creates a fresh live ProcessLog on start; do not leave
+    # an empty placeholder row that shows stale zeros in the UI.
 
 
 def StopTask():
@@ -205,7 +204,7 @@ def StopTask():
     log = ProcessLog.objects.all().last()
     if log and log.live:
         log.log_message += 'User canceled! \n'
-        log.save()
+        log.save(update_fields=['log_message'])
 
 
 # @login_required
@@ -312,6 +311,11 @@ class CrossedTorrentTable(AjaxDatatableView):
                         <a href="#" class="btn btn-outline-primary btn-sm fix-btn"
                         onclick="return seedcrossFixPath(this, '/crseed/fix_path/');">
                         修复
+                        </a>
+                        <a href="#" class="btn btn-outline-info btn-sm"
+                        onclick="return seedcrossFixReadd(this, '/crseed/fix_readd/');"
+                        title="按种子文件列表建立硬链，并以暂停状态重新添加种子（不自动开始/校验）">
+                        修复并重加(暂停)
                         </a>
             """
         else:
@@ -618,6 +622,84 @@ def _safe_remove_link(link):
         return False, '删除失败: %s' % _errno_hint(e)
     link.delete()
     return True, '已删除链接: ' + link.link_path
+
+
+def _readd_torrent_paused(client_setting, tor, log):
+    """Fix paths to exact torrent file names, then re-add paused (no start).
+
+    Only for Transmission: remove the old torrent entry (keeping data), then
+    add again with paused=True so Transmission does not auto-start or verify.
+    Returns (success, message).
+    """
+    if not tor.download_url:
+        return False, '该辅种记录没有保存下载链接，无法重新添加'
+    if not tor.client or tor.client.clienttype != 'tr':
+        return False, '仅支持 Transmission 下载器的重新添加'
+
+    class _QuietLog:
+        def message(self, msg, error_abort=0):
+            print('[readd] ' + msg)
+
+    dl = getDownloadClient(tor.client or client_setting, _QuietLog())
+    if not dl or not dl.connect():
+        return False, '无法连接到 Transmission 下载器'
+
+    # 1. Read expected file paths from the torrent already in Transmission
+    expected_files = dl.getTorrentFiles(tor.hash)
+    if not expected_files:
+        return False, '无法读取种子内文件列表（可能已被删除），请先恢复该种子'
+
+    save_dir = mapDockerPathToReal(tor.download_dir or tor.location or '')
+    if not save_dir:
+        return False, '无法确定种子保存目录'
+
+    # 2. Build a hardlink (never copy) at each exact path the torrent expects
+    src_base = mapDockerPathToReal(
+        os.path.join(tor.crossed_with.location or '', tor.crossed_with.name))
+    created_links = []
+    for rel in expected_files:
+        rel = rel.lstrip('/')
+        if os.path.isabs(rel) or '..' in rel.split('/'):
+            return False, '种子内文件路径不合法: ' + rel
+        dst = os.path.join(save_dir, rel)
+        if os.path.lexists(dst):
+            continue  # already present
+        if os.path.isfile(src_base):
+            src = src_base
+        elif os.path.isdir(src_base):
+            candidate = os.path.join(src_base, os.path.basename(rel))
+            if os.path.isfile(candidate):
+                src = candidate
+            else:
+                first = getFirstMediaFile(src_base)
+                if not first:
+                    return False, '源目录中没有可用的媒体文件: ' + src_base
+                src = os.path.join(src_base, first)
+        else:
+            return False, '源文件/目录不存在: ' + src_base
+        ok, msg = createTorrentLink(src, dst, tor=tor, client=tor.client)
+        if not ok:
+            return False, '创建链接失败: ' + msg
+        created_links.append(dst)
+
+    # 3. Remove the old torrent entry (keep data) and re-add paused
+    if not dl.removeTorrentKeepData(tor.hash):
+        return False, '移除旧种子失败，已创建的链接保留在链接管理中'
+    st = dl.addTorrentUrl(tor.download_url, tor.download_dir or tor.location or '',
+                          tor.name, tor.indexer)
+    if not st:
+        return False, '重新添加种子失败，请检查下载链接是否仍有效'
+    tor.hash = getattr(st, 'torrent_hash', '') or tor.hash
+    tor.fixed = True
+    tor.save(update_fields=['hash', 'fixed'])
+    return True, '已按种子文件列表建立 %d 个硬链接，并暂停状态重新添加（不自动开始/校验）' % len(created_links)
+
+
+def ajaxFixReaddView(request, id):
+    """Opt-in: fix paths to exact torrent file layout and re-add paused."""
+    tor = get_object_or_404(CrossTorrent, pk=id)
+    ok, message = _readd_torrent_paused(None, tor, None)
+    return JsonResponse({'ok': ok, 'message': message, 'name': tor.name})
 
 
 def linksView(request):

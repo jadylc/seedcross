@@ -37,6 +37,7 @@ urlpatterns += [
     path('crseed/historytable', crview.SearchHistoryTable.as_view(), name='cs_historytable'),
     path('crseed/history', crview.searchHistoryListView, name='cs_history'),
     path('crseed/links', crview.linksView, name='cs_links'),
+    path('crseed/fix_readd/<int:id>', crview.ajaxFixReaddView, name='cs_fix_readd'),
     # path('crseed/ajaxtable', crview.ajaxRefreshTorrentList, name='actor_table_ajax'),
     path('crseed/processlog', crview.ajaxRefreshProcessLog, name='process_log'),
     path('crseed/clearhistory', crview.clearHistory, name='cs_clear_history'),

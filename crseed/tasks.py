@@ -74,12 +74,12 @@ def backgroundCrossSeedTask():
     param = crview.getConfig()
     clients = crview.getClients()
 
-    logobj = ProcessLog.objects.all().last()
-    if not logobj:
-        logobj = ProcessLog()
-        logobj.save()
+    # Always create a fresh ProcessLog for each run. Reusing the last row
+    # (which may be from a previous finished/mid-update session) makes the
+    # progress panel show stale zeros while the task is actually running.
+    logobj = ProcessLog.objects.create(live=True)
     log = SeedLog(logobj)
-    if checkTaskCanclled() or log.canceled():
+    if checkTaskCanclled():
         log.finish()
         return
 

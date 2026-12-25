@@ -115,6 +115,35 @@ class TrDownloadClient(DownloadClientBase):
             activeList.append(st)
         return activeList
 
+    def getTorrentFiles(self, tor_hash):
+        """Return expected relative file paths for a torrent in Transmission."""
+        if not self.trClient:
+            self.connect()
+        if not self.trClient:
+            return []
+        try:
+            trTor = self.trClient.get_torrent(
+                tor_hash,
+                arguments=['id', 'name', 'hashString', 'downloadDir',
+                           'files', 'priorities', 'wanted'])
+        except Exception as e:
+            self.log('Failed to get torrent files: ' + repr(e))
+            return []
+        return [f.name for f in trTor.get_files()]
+
+    def removeTorrentKeepData(self, tor_hash):
+        """Remove a torrent from Transmission without deleting local data."""
+        if not self.trClient:
+            self.connect()
+        if not self.trClient:
+            return False
+        try:
+            self.trClient.remove_torrent(tor_hash, delete_data=False)
+            return True
+        except Exception as e:
+            self.log('Failed to remove torrent: ' + repr(e))
+            return False
+
     def addTorrentUrl(self, tor_url, download_location, tor_title, indexer):
         if not self.trClient:
             self.connect()

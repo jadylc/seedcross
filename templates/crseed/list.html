@@ -104,6 +104,28 @@ $(document).ready(function () {
         return false;
     };
 
+    window.seedcrossFixReadd = function (el, baseUrl) {
+        var id = el.closest('tr').id.substr(4);
+        var $btn = $(el);
+        if (!confirm('将按种子内文件列表建立硬链接，移除旧种子并以暂停状态重新添加（不自动开始/校验）。继续？')) return false;
+        $btn.prop('disabled', true).text('处理中...');
+        $.ajax({
+            url: baseUrl + id,
+            dataType: 'json',
+            success: function (data) {
+                alert((data.ok ? '成功：' : '提示：') + (data.message || ''));
+                $('#datatable').DataTable().ajax.reload(null, false);
+            },
+            error: function (xhr) {
+                alert('请求失败：HTTP ' + xhr.status);
+            },
+            complete: function () {
+                $btn.prop('disabled', false).text('修复并重加(暂停)');
+            }
+        });
+        return false;
+    };
+
     var count = 0;
     (function worker() {
         $.ajax({

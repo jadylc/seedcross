@@ -92,6 +92,9 @@ class CrossTorrent(models.Model):
     )
     added_date = models.DateTimeField(default=timezone.now)
     fixed = models.BooleanField(default=False)
+    download_url = models.CharField(max_length=1024, default='', blank=True)
+    indexer = models.CharField(max_length=128, default='', blank=True)
+    download_dir = models.CharField(max_length=512, default='', blank=True)
 
     class Meta:
         db_table = 'crseed_cross_torrent'
