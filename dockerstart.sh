@@ -137,6 +137,11 @@ if first_client:
 print('Env-based settings initialized')
 "
 
-# Start background task processor and web server
-python manage.py process_tasks &
+# Start background task processor and web server.
+# Restart the background worker periodically so any C-level allocator
+# fragmentation or third-party cache growth cannot accumulate indefinitely.
+while true; do
+    python manage.py process_tasks --duration=3600
+    sleep 1
+done &
 python manage.py runserver 0.0.0.0:8019

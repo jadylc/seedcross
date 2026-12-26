@@ -151,7 +151,7 @@ class Searcher:
         resp = None
         for n in range(2):
             try:
-                resp = requests.get(search_url)
+                resp = requests.get(search_url, timeout=60)
                 break
             except requests.exceptions.ReadTimeout:
                 if n == 0:
@@ -419,7 +419,7 @@ class Searcher:
 
             if abs(result.size -
                    local_release_data['size']) <= max_size_difference:
-                remote_fp = result.fingerprint or release_fingerprint_from_title(result.title)
+                remote_fp = result.get_fingerprint()
                 matched, reason = compare_release_metadata(local_fp, remote_fp)
                 if not matched:
                     rejected_by_metadata += 1
@@ -450,9 +450,15 @@ class IndexResult():
         self.size = size
         self.imdbId = imdbId
         self.TrackerType = TrackerType
-        # Metadata fingerprint parsed from the release title; computed lazily
-        # when not supplied.
-        self.fingerprint = fingerprint or release_fingerprint_from_title(title)
+        # Parse the release title with guessit ONLY when size matches. Calling
+        # guessit on every search result (300+ per query) is extremely slow
+        # and allocates tens of thousands of temporary objects per query.
+        self.fingerprint = fingerprint
+
+    def get_fingerprint(self):
+        if self.fingerprint is None:
+            self.fingerprint = release_fingerprint_from_title(self.title)
+        return self.fingerprint
 
 
 def categoryMovie(category):
@@ -596,7 +602,14 @@ def iterTorrents(dlclient, process_param, log, client=None):
 
     for_count = 0
     query_count = 0
+    from django.db import close_old_connections, connection as _default_conn
     for localTor in torList:
+        # Defensive memory hygiene for long-running background workers:
+        # clear recorded SQL queries and recycle idle DB connections.
+        if hasattr(_default_conn, 'queries_log'):
+            _default_conn.queries_log.clear()
+        close_old_connections()
+
         if query_count >= FlowControlLimitCount:
             return
 

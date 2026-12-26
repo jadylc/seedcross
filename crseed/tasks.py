@@ -1,10 +1,40 @@
 from background_task import background
 from background_task.models import Task
+from django.db import models
+from django.db.models.functions import Concat
+from django.db.models import Value
 from crseed.models import ProcessLog
 from crseed.CrossSeedAutoDL import iterTorrents, checkTaskCanclled, test_download_result
 from .torclient import getDownloadClient
 from django.utils import timezone
+import gc
 import time
+
+
+def disable_sql_query_logging():
+    """Turn off Django SQL query recording for this (background) process.
+
+    With DEBUG=True, Django stores every SQL query + params + backtrace in
+    connection.queries_log and only clears it on HTTP request start. A long-
+    running process_tasks worker issues millions of queries and would grow
+    unbounded in memory (multi-GB RSS). This disables recording on all current
+    and future DB connections.
+    """
+    from django.db import connections
+    for conn in connections.all():
+        conn.force_debug_cursor = False
+        if hasattr(conn, 'queries_log'):
+            conn.queries_log.clear()
+    # Persist across connections opened later by the signal receiver
+    try:
+        from django.db.backends.signals import connection_created
+
+        def _on_connection_created(sender, connection, **kwargs):
+            connection.force_debug_cursor = False
+
+        connection_created.connect(_on_connection_created, weak=False)
+    except Exception:
+        pass
 
 
 class SeedLog():
@@ -12,19 +42,42 @@ class SeedLog():
         self.log_object = log_object
         self.client_name = client_name
         self.client_error_abort = 0
+        self._tick = 0
 
     def message(self, str, error_abort=0):
-        self.log_object.refresh_from_db()
+        self._hygiene()
         prefix = '[{}] '.format(self.client_name) if self.client_name else ''
-        self.log_object.log_message += prefix + str + '\n'
-        # Keep the progress panel visible whenever a task writes log output,
-        # even if the ProcessLog row was created outside StartTask().
-        self.log_object.live = True
-
+        text = prefix + str + '\n'
+        # Atomic append in DB avoids refreshing/saving the whole TEXT field,
+        # which shrinks query memory footprint and avoids races.
+        ProcessLog.objects.filter(pk=self.log_object.pk).update(
+            log_message=Concat(models.F('log_message'), Value(text)),
+            live=True,
+            error_abort=models.F('error_abort') + 1 if error_abort > 0 else models.F('error_abort'),
+        )
         if error_abort > 0:
-            self.log_object.error_abort += 1
             self.client_error_abort += 1
-        self.log_object.save()
+
+    def _hygiene(self):
+        """Periodically release allocator arenas to keep RSS bounded."""
+        self._tick += 1
+        if self._tick % 50 != 0:
+            return
+        gc.collect()
+        try:
+            import ctypes
+            libc = ctypes.CDLL(None)
+            if hasattr(libc, 'malloc_trim'):
+                libc.malloc_trim(0)
+        except Exception:
+            pass
+        try:
+            from django.db import connections
+            for conn in connections.all():
+                if hasattr(conn, 'queries_log'):
+                    conn.queries_log.clear()
+        except Exception:
+            pass
 
     def status(self,
                flow_limit=-1,
@@ -32,29 +85,26 @@ class SeedLog():
                progress=-1,
                query_count=-1,
                match_count=-1):
-        self.log_object.refresh_from_db()
-        self.log_object.client_name = self.client_name
-        self.log_object.live = True
+        fields = {'client_name': self.client_name, 'live': True}
         if flow_limit >= 0:
-            self.log_object.flow_limit = flow_limit
+            fields['flow_limit'] = flow_limit
         if total_in_client >= 0:
-            self.log_object.total_in_client = total_in_client
+            fields['total_in_client'] = total_in_client
         if progress >= 0:
-            self.log_object.progress = progress
+            fields['progress'] = progress
         if query_count >= 0:
-            self.log_object.query_count = query_count
+            fields['query_count'] = query_count
         if match_count >= 0:
-            self.log_object.match_count = match_count
-        self.log_object.save()
+            fields['match_count'] = match_count
+        ProcessLog.objects.filter(pk=self.log_object.pk).update(**fields)
 
     def inc(self, download_count=-1, match_count=-1):
-        self.log_object.refresh_from_db()
-        self.log_object.live = True
+        fields = {'live': True}
         if match_count > 0:
-            self.log_object.match_count += match_count
+            fields['match_count'] = models.F('match_count') + match_count
         if download_count > 0:
-            self.log_object.download_count += download_count
-        self.log_object.save()
+            fields['download_count'] = models.F('download_count') + download_count
+        ProcessLog.objects.filter(pk=self.log_object.pk).update(**fields)
 
     def canceled(self):
         self.log_object.refresh_from_db()
@@ -64,12 +114,12 @@ class SeedLog():
         return self.client_error_abort > 0
 
     def finish(self):
-        self.log_object.live = False
-        self.log_object.save()
+        ProcessLog.objects.filter(pk=self.log_object.pk).update(live=False)
 
 
 @background(schedule=0)
 def backgroundCrossSeedTask():
+    disable_sql_query_logging()
     from . import views as crview
     param = crview.getConfig()
     clients = crview.getClients()
